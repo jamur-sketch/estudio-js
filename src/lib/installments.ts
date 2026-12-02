@@ -1,4 +1,4 @@
-import type { Entry } from "./types";
+import type { Card, Entry } from "./types";
 import { uid } from "./format";
 
 export const PAYMENT_METHODS = [
@@ -33,6 +33,7 @@ export interface Purchase {
   installments: number;
   purchaseDate: string; // entra no DRE nesta data
   firstDue: string; // 1ª parcela sai do caixa nesta data
+  card_id: string | null;
 }
 
 /** Gera uma linha por parcela. Centavos que sobram da divisão vão para a última parcela. */
@@ -52,6 +53,7 @@ export function buildInstallments(p: Purchase, groupId: string = uid()): Entry[]
     installments: n,
     group_id: n > 1 ? groupId : null,
     competence_date: p.purchaseDate,
+    card_id: p.payment_method === "credito" ? p.card_id : null,
   }));
 }
 
@@ -72,6 +74,20 @@ export function purchaseOf(entry: Entry, all: Entry[]): { purchase: Purchase; ro
       installments: rows.length,
       purchaseDate: first.competence_date ?? first.date,
       firstDue: first.date,
+      card_id: first.card_id ?? null,
     },
   };
+}
+
+/**
+ * Vencimento da fatura em que cai uma compra no cartão.
+ * Compra antes do dia de fechamento entra na fatura que fecha neste mês;
+ * no dia do fechamento ou depois, na do mês seguinte. A fatura vence no
+ * mesmo mês do fechamento se o vencimento for depois dele, senão no mês seguinte.
+ */
+export function cardDueDate(purchaseDate: string, card: Pick<Card, "closing_day" | "due_day">): string {
+  const day = Number(purchaseDate.slice(8, 10));
+  const closingMonth = addMonths(`${purchaseDate.slice(0, 7)}-01`, day >= card.closing_day ? 1 : 0);
+  const dueMonth = addMonths(closingMonth, card.due_day > card.closing_day ? 0 : 1);
+  return addMonths(`${dueMonth.slice(0, 7)}-${String(card.due_day).padStart(2, "0")}`, 0);
 }

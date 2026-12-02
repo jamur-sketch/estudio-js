@@ -20,7 +20,7 @@ const PACK_ID = "00000000-0000-4000-8000-000000000003";
 
 export function defaultDb(empty = false): Db {
   if (empty) {
-    return { settings: DEFAULT_SETTINGS, printers: [], materials: [], packagings: [], products: [], movements: [], sales: [], entries: [] };
+    return { settings: DEFAULT_SETTINGS, printers: [], materials: [], packagings: [], products: [], movements: [], sales: [], cards: [], entries: [] };
   }
   return {
     settings: DEFAULT_SETTINGS,
@@ -51,6 +51,7 @@ export function defaultDb(empty = false): Db {
     ],
     movements: [],
     sales: [],
+    cards: [],
     entries: [],
   };
 }

@@ -5,7 +5,7 @@ import { buildInstallments } from "./installments";
 import type { Db } from "./types";
 
 const db = (): Db => defaultDb();
-const ent = { payment_method: "pix", installment: 1, installments: 1, group_id: null, competence_date: null };
+const ent = { payment_method: "pix", installment: 1, installments: 1, group_id: null, competence_date: null, card_id: null };
 
 describe("custo do produto", () => {
   it("rateia a impressão pela quantidade de peças da mesa", () => {
@@ -104,7 +104,7 @@ describe("estoque e DRE", () => {
   it("parcelado: DRE no mês da compra, caixa em cada vencimento", () => {
     const d = db();
     d.entries.push(
-      ...buildInstallments({ kind: "despesa", category: "marketing", description: "Ads", payment_method: "credito", total: 300, installments: 3, purchaseDate: "2026-12-10", firstDue: "2027-01-10" }),
+      ...buildInstallments({ kind: "despesa", category: "marketing", description: "Ads", payment_method: "credito", total: 300, installments: 3, purchaseDate: "2026-12-10", firstDue: "2027-01-10", card_id: null }),
     );
     expect(dre("2026-12", d).totalExpenses).toBe(300);
     expect(dre("2026-12", d).cashOut).toBe(0);

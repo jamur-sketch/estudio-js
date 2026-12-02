@@ -100,6 +100,15 @@ export interface Entry {
   installments: number; // total de parcelas
   group_id: string | null; // liga as parcelas da mesma compra
   competence_date: string | null; // data da compra (DRE); `date` é o vencimento (caixa)
+  card_id: string | null; // cartão usado, quando for crédito
+}
+
+export interface Card {
+  id: string;
+  name: string; // ex.: "Nubank", "Inter da empresa"
+  closing_day: number; // dia em que a fatura fecha
+  due_day: number; // dia em que a fatura vence
+  active: boolean;
 }
 
 export interface Db {
@@ -110,6 +119,7 @@ export interface Db {
   products: Product[];
   movements: Movement[];
   sales: Sale[];
+  cards: Card[];
   entries: Entry[];
 }
 

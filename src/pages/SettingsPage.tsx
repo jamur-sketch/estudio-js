@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useData } from "../lib/data";
 import { money, today, uid } from "../lib/format";
 import { DEFAULT_SETTINGS } from "../lib/seed";
-import type { Db, Material, Packaging, Printer, Settings } from "../lib/types";
+import type { Card as CreditCard, Db, Material, Packaging, Printer, Settings } from "../lib/types";
 import { Field, NumberInput, PageHeader } from "../components/ui";
 import { ask, confirmDelete, notify } from "../components/dialog";
 
@@ -16,6 +16,7 @@ export default function SettingsPage() {
         <PrintersCard />
         <MaterialsCard />
         <PackagingsCard />
+        <CardsCard />
         <BackupCard />
       </div>
     </>
@@ -76,7 +77,7 @@ function EditableList<T extends { id: string; active: boolean }>({
   make,
   usedBy,
 }: {
-  table: "printers" | "materials" | "packagings";
+  table: "printers" | "materials" | "packagings" | "cards";
   items: T[];
   columns: { label: string; render: (item: T, set: (patch: Partial<T>) => void) => ReactNode; className?: string }[];
   make: () => T;
@@ -117,7 +118,7 @@ function EditableList<T extends { id: string; active: boolean }>({
             <button
               className="btn-danger px-2 text-xs"
               onClick={async () => {
-                if (usedBy(item.id)) return notify("Em uso por algum produto. Desative em vez de apagar.");
+                if (usedBy(item.id)) return notify("Já está em uso em lançamentos ou produtos. Desative em vez de apagar.");
                 if (await confirmDelete("este item")) void remove(table, item.id);
               }}
             >
@@ -191,6 +192,26 @@ function PackagingsCard() {
         columns={[
           { label: "Nome", render: (x, set) => <input className="input" value={x.name} onChange={(e) => set({ name: e.target.value })} /> },
           { label: "Custo unitário", render: (x, set) => <NumberInput value={x.unit_cost} onChange={(v) => set({ unit_cost: v })} prefix="R$" /> },
+        ]}
+      />
+    </Card>
+  );
+}
+
+function CardsCard() {
+  const { db } = useData();
+  const day = (v: number) => Math.min(31, Math.max(1, Math.round(v) || 1));
+  return (
+    <Card title="Cartões de crédito" hint="Com o fechamento e o vencimento, o sistema calcula em qual fatura cai cada compra.">
+      <EditableList<CreditCard>
+        table="cards"
+        items={db.cards}
+        make={() => ({ id: uid(), name: "Novo cartão", closing_day: 1, due_day: 10, active: true })}
+        usedBy={(id) => db.entries.some((e) => e.card_id === id)}
+        columns={[
+          { label: "Nome do cartão", render: (x, set) => <input className="input" value={x.name} onChange={(e) => set({ name: e.target.value })} placeholder="Ex.: Nubank" /> },
+          { label: "Fecha dia", render: (x, set) => <NumberInput value={x.closing_day} onChange={(v) => set({ closing_day: day(v) })} min={1} step="1" /> },
+          { label: "Vence dia", render: (x, set) => <NumberInput value={x.due_day} onChange={(v) => set({ due_day: day(v) })} min={1} step="1" /> },
         ]}
       />
     </Card>

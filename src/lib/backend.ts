@@ -23,6 +23,7 @@ export const COLLECTIONS: CollectionName[] = [
   "products",
   "movements",
   "sales",
+  "cards",
   "entries",
 ];
 
@@ -52,7 +53,7 @@ class LocalBackend implements Backend {
     const base = defaultDb(true);
     const db = { ...base, ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } };
     // lançamentos de antes do parcelamento
-    db.entries = db.entries.map((e) => ({ payment_method: "", installment: 1, installments: 1, group_id: null, competence_date: null, ...(e as Partial<Entry>) }) as Entry);
+    db.entries = db.entries.map((e) => ({ payment_method: "", installment: 1, installments: 1, group_id: null, competence_date: null, card_id: null, ...(e as Partial<Entry>) }) as Entry);
     return db;
   }
   private write(db: Db) {
@@ -112,7 +113,10 @@ class SupabaseBackend implements Backend {
     if (settingsRes.error) throw settingsRes.error;
     const db = { settings: { ...DEFAULT_SETTINGS, ...(settingsRes.data ?? {}) } } as Db;
     COLLECTIONS.forEach((t, i) => {
-      if (lists[i].error) throw lists[i].error;
+      const err = lists[i].error;
+      // tabela nova cuja migração ainda não foi rodada: segue com a lista vazia
+      if (err && (err.code === "PGRST205" || err.code === "42P01")) return void ((db[t] as unknown) = []);
+      if (err) throw err;
       (db[t] as unknown) = lists[i].data ?? [];
     });
     if (!settingsRes.data) await this.saveSettings(db.settings);

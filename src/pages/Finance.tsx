@@ -2,8 +2,9 @@ import { useMemo, useState } from "react";
 import { useData } from "../lib/data";
 import { CATEGORIES, categoryOf } from "../lib/calc";
 import { dateBR, money, monthLabel, thisMonth, today } from "../lib/format";
-import { PAYMENT_METHODS, addMonths, allowsInstallments, buildInstallments, paymentLabel, purchaseOf, type Purchase } from "../lib/installments";
-import type { Entry } from "../lib/types";
+import { PAYMENT_METHODS, addMonths, allowsInstallments, buildInstallments, cardDueDate, paymentLabel, purchaseOf, type Purchase } from "../lib/installments";
+import type { Card, Entry } from "../lib/types";
+import { Link } from "react-router-dom";
 import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table } from "../components/ui";
 import { ask, notify } from "../components/dialog";
 
@@ -23,6 +24,10 @@ export default function Finance() {
   const inn = list.filter((e) => e.kind === "receita").reduce((t, e) => t + e.amount, 0);
   const upcoming = db.entries.filter((e) => e.kind === "despesa" && e.date > today());
   const upcomingTotal = upcoming.reduce((t, e) => t + e.amount, 0);
+  const cardName = (id: string | null) => db.cards.find((c) => c.id === id)?.name;
+  const bills = db.cards
+    .map((c) => ({ card: c, total: list.filter((e) => e.card_id === c.id && e.kind === "despesa").reduce((t, e) => t + e.amount, 0) }))
+    .filter((b) => b.total > 0);
 
   async function removeEntry(e: Entry) {
     const { rows } = purchaseOf(e, db.entries);
@@ -54,6 +59,16 @@ export default function Finance() {
         <Stat label="Parcelas a pagar" value={money(upcomingTotal)} hint={upcoming.length ? `${upcoming.length} parcela(s) depois de hoje` : "Nada pendente"} />
       </div>
 
+      {bills.length > 0 && (
+        <div className="mb-5 flex flex-wrap gap-2">
+          {bills.map(({ card, total }) => (
+            <div key={card.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+              <span className="text-slate-500">Fatura {card.name} · vence dia {card.due_day}</span> <b className="ml-1 tabular-nums">{money(total)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+
       {list.length === 0 ? (
         <Empty>Nenhum lançamento em {monthLabel(month)}.</Empty>
       ) : (
@@ -80,7 +95,7 @@ export default function Finance() {
                   {bought && <p className="text-xs text-slate-400">Compra em {dateBR(bought)}</p>}
                 </td>
                 <td className="td whitespace-nowrap">
-                  {paymentLabel(e.payment_method) || <span className="text-slate-400">—</span>}
+                  {(e.payment_method === "credito" && cardName(e.card_id)) || paymentLabel(e.payment_method) || <span className="text-slate-400">—</span>}
                   {e.installments > 1 && <Badge tone="brand">{e.installment}/{e.installments}</Badge>}
                 </td>
                 <td className="td">
@@ -112,11 +127,15 @@ const blank = (kind: Entry["kind"]): Purchase => ({
   installments: 1,
   purchaseDate: today(),
   firstDue: today(),
+  card_id: null,
 });
 
 function EntryForm({ initial, rows, onClose }: { initial: Purchase; rows: Entry[]; onClose: () => void }) {
-  const { save, remove } = useData();
-  const [p, setP] = useState(initial);
+  const { db, save, remove } = useData();
+  const cards = db.cards.filter((c) => c.active || c.id === initial.card_id);
+  const [p, setP] = useState<Purchase>(() =>
+    initial.payment_method === "credito" && !initial.card_id && rows.length === 0 && cards.length === 1 ? { ...initial, card_id: cards[0].id } : initial,
+  );
   // 1ª parcela acompanha a data da compra até o usuário mexer nela
   const [dueTouched, setDueTouched] = useState(rows.length > 0);
   const isNew = rows.length === 0;
@@ -126,16 +145,24 @@ function EntryForm({ initial, rows, onClose }: { initial: Purchase; rows: Entry[
   const n = canSplit ? Math.max(1, p.installments) : 1;
   const preview = p.total > 0 ? buildInstallments({ ...p, installments: n }) : [];
 
-  const defaultDue = (method: string, date: string) => (method === "credito" ? addMonths(date, 1) : date);
+  const card: Card | undefined = db.cards.find((c) => c.id === p.card_id);
+  const defaultDue = (next: Purchase) => {
+    if (next.payment_method !== "credito") return next.purchaseDate;
+    const c = db.cards.find((x) => x.id === next.card_id);
+    return c ? cardDueDate(next.purchaseDate, c) : addMonths(next.purchaseDate, 1);
+  };
   const update = (patch: Partial<Purchase>) =>
     setP((cur) => {
       const next = { ...cur, ...patch };
-      if (!dueTouched) next.firstDue = defaultDue(next.payment_method, next.purchaseDate);
+      if (next.payment_method !== "credito") next.card_id = null;
+      else if (!next.card_id && cards.length === 1) next.card_id = cards[0].id;
+      if (!dueTouched || "card_id" in patch) next.firstDue = defaultDue(next);
       return next;
     });
 
   async function submit() {
     if (!(p.total > 0)) return notify("Informe o valor.");
+    if (p.payment_method === "credito" && cards.length > 0 && !p.card_id) return notify("Escolha qual cartão foi usado.");
     const fresh = buildInstallments({ ...p, description: p.description.trim(), installments: n });
     for (const r of rows) await remove("entries", r.id);
     await save("entries", fresh);
@@ -175,10 +202,21 @@ function EntryForm({ initial, rows, onClose }: { initial: Purchase; rows: Entry[
             </Field>
           )}
         </div>
+        {p.payment_method === "credito" && (
+          <Field
+            label="Cartão"
+            hint={card ? `Fecha dia ${card.closing_day}, vence dia ${card.due_day}` : cards.length === 0 ? <Link to="/config" className="text-brand-600 hover:underline">Cadastre seus cartões em Configurações</Link> : undefined}
+          >
+            <select className="input" value={p.card_id ?? ""} onChange={(ev) => update({ card_id: ev.target.value || null })}>
+              <option value="">{cards.length ? "Escolha o cartão" : "Nenhum cartão cadastrado"}</option>
+              {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+        )}
         {(canSplit || p.firstDue !== p.purchaseDate) && (
           <Field
             label={n > 1 ? "1ª parcela vence em" : "Vence em"}
-            hint={p.payment_method === "credito" ? "Data da fatura em que a 1ª parcela cai" : undefined}
+            hint={p.payment_method === "credito" ? (card && !dueTouched ? `Calculado pela fatura do ${card.name}` : "Vencimento da fatura em que a 1ª parcela cai") : undefined}
           >
             <input className="input" type="date" value={p.firstDue} onChange={(ev) => { if (!ev.target.value) return; setDueTouched(true); setP({ ...p, firstDue: ev.target.value }); }} />
           </Field>
