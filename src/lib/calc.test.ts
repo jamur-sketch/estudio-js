@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { analyzePrice, dre, feesFor, priceFor, productCost, stock, shopeeFees } from "./calc";
 import { defaultDb } from "./seed";
+import { buildInstallments } from "./installments";
 import type { Db } from "./types";
 
 const db = (): Db => defaultDb();
+const ent = { payment_method: "pix", installment: 1, installments: 1, group_id: null, competence_date: null };
 
 describe("custo do produto", () => {
   it("rateia a impressão pela quantidade de peças da mesa", () => {
@@ -81,10 +83,10 @@ describe("estoque e DRE", () => {
     d.settings.tax_pct = 6;
     d.sales.push({ id: "s1", date: "2026-12-03", channel: "shopee", order_id: "A", product_id: null, description: "", quantity: 2, gross: 100, fees: 28, shipping: 2, unit_cost: 10, status: "concluida" });
     d.entries.push(
-      { id: "e1", date: "2026-12-05", kind: "despesa", category: "marketing", description: "Ads", amount: 15 },
-      { id: "e2", date: "2026-12-05", kind: "despesa", category: "insumos", description: "Filamento", amount: 200 },
-      { id: "e3", date: "2026-12-06", kind: "despesa", category: "retirada", description: "", amount: 50 },
-      { id: "e4", date: "2026-11-06", kind: "despesa", category: "marketing", description: "mês anterior", amount: 999 },
+      { id: "e1", date: "2026-12-05", kind: "despesa", category: "marketing", description: "Ads", amount: 15, ...ent },
+      { id: "e2", date: "2026-12-05", kind: "despesa", category: "insumos", description: "Filamento", amount: 200, ...ent },
+      { id: "e3", date: "2026-12-06", kind: "despesa", category: "retirada", description: "", amount: 50, ...ent },
+      { id: "e4", date: "2026-11-06", kind: "despesa", category: "marketing", description: "mês anterior", amount: 999, ...ent },
     );
     const r = dre("2026-12", d);
     expect(r.grossRevenue).toBe(100);
@@ -97,5 +99,17 @@ describe("estoque e DRE", () => {
     expect(r.withdrawals).toBe(50);
     expect(r.cashIn).toBe(70);
     expect(r.cashOut).toBe(265);
+  });
+
+  it("parcelado: DRE no mês da compra, caixa em cada vencimento", () => {
+    const d = db();
+    d.entries.push(
+      ...buildInstallments({ kind: "despesa", category: "marketing", description: "Ads", payment_method: "credito", total: 300, installments: 3, purchaseDate: "2026-12-10", firstDue: "2027-01-10" }),
+    );
+    expect(dre("2026-12", d).totalExpenses).toBe(300);
+    expect(dre("2026-12", d).cashOut).toBe(0);
+    expect(dre("2027-01", d).totalExpenses).toBe(0);
+    expect(dre("2027-01", d).cashOut).toBe(100);
+    expect(dre("2027-03", d).cashOut).toBe(100);
   });
 });

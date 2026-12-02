@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { CollectionName, Db, Settings } from "./types";
+import type { CollectionName, Db, Entry, Settings } from "./types";
 import { defaultDb, DEFAULT_SETTINGS } from "./seed";
 
 /**
@@ -50,7 +50,10 @@ class LocalBackend implements Backend {
     if (!raw) return defaultDb();
     const parsed = JSON.parse(raw) as Partial<Db>;
     const base = defaultDb(true);
-    return { ...base, ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } };
+    const db = { ...base, ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } };
+    // lançamentos de antes do parcelamento
+    db.entries = db.entries.map((e) => ({ payment_method: "", installment: 1, installments: 1, group_id: null, competence_date: null, ...(e as Partial<Entry>) }) as Entry);
+    return db;
   }
   private write(db: Db) {
     const raw = JSON.stringify(db);

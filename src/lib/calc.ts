@@ -241,7 +241,9 @@ export interface Dre {
 export function dre(month: string, db: Pick<Db, "sales" | "entries" | "settings">): Dre {
   const inMonth = (d: string) => d.startsWith(month);
   const sales = db.sales.filter((s) => s.status !== "cancelada" && inMonth(s.date));
-  const entries = db.entries.filter((e) => inMonth(e.date));
+  // DRE pela data da compra (competência); caixa pela data de cada parcela.
+  const entries = db.entries.filter((e) => inMonth(e.competence_date ?? e.date));
+  const cashEntries = db.entries.filter((e) => inMonth(e.date));
 
   const grossRevenue = sum(sales, (s) => s.gross);
   const marketplaceFees = sum(sales, (s) => s.fees);
@@ -260,9 +262,9 @@ export function dre(month: string, db: Pick<Db, "sales" | "entries" | "settings"
   const otherRevenue = sum(entries.filter((e) => e.category === "outras_receitas"), (e) => e.amount);
   const netResult = grossProfit - totalExpenses + otherRevenue;
 
-  const withdrawals = sum(entries.filter((e) => e.category === "retirada"), (e) => e.amount);
-  const cashIn = sum(sales, saleNet) + sum(entries.filter((e) => e.kind === "receita"), (e) => e.amount);
-  const cashOut = sum(entries.filter((e) => e.kind === "despesa"), (e) => e.amount);
+  const withdrawals = sum(cashEntries.filter((e) => e.category === "retirada"), (e) => e.amount);
+  const cashIn = sum(sales, saleNet) + sum(cashEntries.filter((e) => e.kind === "receita"), (e) => e.amount);
+  const cashOut = sum(cashEntries.filter((e) => e.kind === "despesa"), (e) => e.amount);
 
   return {
     month,

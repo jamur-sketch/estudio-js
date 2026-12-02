@@ -94,7 +94,12 @@ export interface Entry {
   kind: EntryKind;
   category: string;
   description: string;
-  amount: number; // sempre positivo
+  amount: number; // sempre positivo (valor desta parcela)
+  payment_method: string; // pix, credito, debito, dinheiro, boleto, transferencia
+  installment: number; // nº desta parcela (1 quando à vista)
+  installments: number; // total de parcelas
+  group_id: string | null; // liga as parcelas da mesma compra
+  competence_date: string | null; // data da compra (DRE); `date` é o vencimento (caixa)
 }
 
 export interface Db {
