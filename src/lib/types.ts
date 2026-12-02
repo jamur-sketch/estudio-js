@@ -1,0 +1,111 @@
+// Entidades do sistema. Nomes em snake_case para casar com as colunas do Supabase.
+
+export interface Settings {
+  id: number;
+  kwh_price: number; // R$ por kWh
+  labor_per_hour: number; // R$ por hora do seu trabalho (só entra na precificação)
+  failure_rate_pct: number; // % de impressões perdidas (reimpressão)
+  shopee_commission_pct: number; // % de comissão + programa de frete
+  shopee_commission_cap: number; // teto da comissão por item (R$). 0 = sem teto
+  shopee_fixed_fee: number; // taxa fixa por item vendido (R$)
+  tax_pct: number; // % de imposto sobre a venda (0 enquanto for CPF)
+  target_margin_pct: number; // margem de lucro desejada sobre o preço
+}
+
+export interface Printer {
+  id: string;
+  name: string;
+  power_w: number; // consumo médio em watts
+  price: number; // valor pago na impressora
+  life_hours: number; // vida útil estimada em horas de impressão
+  maintenance_per_hour: number; // bicos, PEI, correias... rateado por hora
+  active: boolean;
+}
+
+export interface Material {
+  id: string;
+  name: string;
+  kind: string; // PLA, PETG, ABS, TPU, Resina...
+  color: string;
+  price_per_kg: number;
+  active: boolean;
+}
+
+export interface Packaging {
+  id: string;
+  name: string;
+  unit_cost: number;
+  active: boolean;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  sku: string;
+  printer_id: string | null;
+  material_id: string | null;
+  grams: number; // filamento por impressão (mesa inteira), incluindo suportes
+  print_hours: number; // tempo da impressão (mesa inteira)
+  units_per_print: number; // quantas peças saem por impressão
+  labor_minutes: number; // seu tempo por peça (preparo, acabamento, embalar)
+  packaging_id: string | null;
+  other_costs: number; // por peça: ímãs, parafusos, tinta, etiqueta...
+  sale_price: number; // preço praticado hoje
+  active: boolean;
+  notes: string;
+}
+
+/** producao = peças boas que entraram no estoque; ajuste = correção manual (pode ser negativa). */
+export type MovementKind = "producao" | "ajuste";
+
+export interface Movement {
+  id: string;
+  date: string; // YYYY-MM-DD
+  product_id: string;
+  kind: MovementKind;
+  quantity: number;
+  unit_cost: number; // custo unitário de produção no momento do registro
+  notes: string;
+}
+
+export type SaleChannel = "shopee" | "direta" | "outro";
+export type SaleStatus = "concluida" | "cancelada";
+
+export interface Sale {
+  id: string;
+  date: string; // YYYY-MM-DD
+  channel: SaleChannel;
+  order_id: string;
+  product_id: string | null;
+  description: string;
+  quantity: number;
+  gross: number; // valor bruto da venda (preço × qtd)
+  fees: number; // taxas do marketplace
+  shipping: number; // frete pago por você
+  unit_cost: number; // custo médio do estoque no momento da venda (CMV)
+  status: SaleStatus;
+}
+
+export type EntryKind = "despesa" | "receita";
+
+export interface Entry {
+  id: string;
+  date: string;
+  kind: EntryKind;
+  category: string;
+  description: string;
+  amount: number; // sempre positivo
+}
+
+export interface Db {
+  settings: Settings;
+  printers: Printer[];
+  materials: Material[];
+  packagings: Packaging[];
+  products: Product[];
+  movements: Movement[];
+  sales: Sale[];
+  entries: Entry[];
+}
+
+export type CollectionName = Exclude<keyof Db, "settings">;

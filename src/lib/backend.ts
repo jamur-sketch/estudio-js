@@ -1,0 +1,136 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { CollectionName, Db, Settings } from "./types";
+import { defaultDb, DEFAULT_SETTINGS } from "./seed";
+
+/**
+ * Duas formas de guardar os dados com a mesma interface:
+ * - Supabase (quando VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY estão configurados)
+ * - Navegador (localStorage), para testar sem configurar nada
+ */
+export interface Backend {
+  mode: "supabase" | "local";
+  load(): Promise<Db>;
+  saveSettings(s: Settings): Promise<void>;
+  upsert<K extends CollectionName>(table: K, rows: Db[K]): Promise<void>;
+  remove(table: CollectionName, id: string): Promise<void>;
+  replaceAll(db: Db): Promise<void>;
+}
+
+export const COLLECTIONS: CollectionName[] = [
+  "printers",
+  "materials",
+  "packagings",
+  "products",
+  "movements",
+  "sales",
+  "entries",
+];
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null;
+
+// ---------------------------------------------------------------------------
+
+const LS_KEY = "estudio-js:db:v1";
+
+class LocalBackend implements Backend {
+  mode = "local" as const;
+  private read(): Db {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return defaultDb();
+    const parsed = JSON.parse(raw) as Partial<Db>;
+    const base = defaultDb(true);
+    return { ...base, ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } };
+  }
+  private write(db: Db) {
+    localStorage.setItem(LS_KEY, JSON.stringify(db));
+  }
+  async load() {
+    const db = this.read();
+    this.write(db);
+    return db;
+  }
+  async saveSettings(s: Settings) {
+    const db = this.read();
+    db.settings = s;
+    this.write(db);
+  }
+  async upsert<K extends CollectionName>(table: K, rows: Db[K]) {
+    const db = this.read();
+    const list = [...db[table]] as { id: string }[];
+    for (const row of rows as { id: string }[]) {
+      const i = list.findIndex((x) => x.id === row.id);
+      if (i >= 0) list[i] = row;
+      else list.push(row);
+    }
+    (db[table] as unknown) = list;
+    this.write(db);
+  }
+  async remove(table: CollectionName, id: string) {
+    const db = this.read();
+    (db[table] as unknown) = (db[table] as { id: string }[]).filter((x) => x.id !== id);
+    this.write(db);
+  }
+  async replaceAll(db: Db) {
+    this.write(db);
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+class SupabaseBackend implements Backend {
+  mode = "supabase" as const;
+  private sb: SupabaseClient;
+  constructor(sb: SupabaseClient) {
+    this.sb = sb;
+  }
+
+  async load(): Promise<Db> {
+    const [settingsRes, ...lists] = await Promise.all([
+      this.sb.from("settings").select("*").eq("id", 1).maybeSingle(),
+      ...COLLECTIONS.map((t) => this.sb.from(t).select("*").limit(100000)),
+    ]);
+    if (settingsRes.error) throw settingsRes.error;
+    const db = { settings: { ...DEFAULT_SETTINGS, ...(settingsRes.data ?? {}) } } as Db;
+    COLLECTIONS.forEach((t, i) => {
+      if (lists[i].error) throw lists[i].error;
+      (db[t] as unknown) = lists[i].data ?? [];
+    });
+    if (!settingsRes.data) await this.saveSettings(db.settings);
+    if (COLLECTIONS.every((t) => db[t].length === 0)) {
+      // banco novo: começa com impressora, filamento, embalagem e um produto de exemplo
+      const seed = defaultDb();
+      for (const t of ["printers", "materials", "packagings", "products"] as const) {
+        await this.upsert(t, seed[t]);
+        (db[t] as unknown) = seed[t];
+      }
+    }
+    return db;
+  }
+  async saveSettings(s: Settings) {
+    const { error } = await this.sb.from("settings").upsert({ ...s, id: 1 });
+    if (error) throw error;
+  }
+  async upsert<K extends CollectionName>(table: K, rows: Db[K]) {
+    if (!rows.length) return;
+    const { error } = await this.sb.from(table).upsert(rows as object[]);
+    if (error) throw error;
+  }
+  async remove(table: CollectionName, id: string) {
+    const { error } = await this.sb.from(table).delete().eq("id", id);
+    if (error) throw error;
+  }
+  async replaceAll(db: Db) {
+    // Apaga na ordem inversa das dependências e insere na ordem direta.
+    for (const t of [...COLLECTIONS].reverse()) {
+      const { error } = await this.sb.from(t).delete().not("id", "is", null);
+      if (error) throw error;
+    }
+    await this.saveSettings(db.settings);
+    for (const t of COLLECTIONS) await this.upsert(t, db[t]);
+  }
+}
+
+export const backend: Backend = supabase ? new SupabaseBackend(supabase) : new LocalBackend();

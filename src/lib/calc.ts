@@ -1,0 +1,298 @@
+import type { Db, Entry, Movement, Product, Sale, Settings } from "./types";
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// ---------------------------------------------------------------------------
+// Custo de uma peça
+// ---------------------------------------------------------------------------
+
+export interface CostBreakdown {
+  filament: number;
+  energy: number;
+  machine: number; // depreciação da impressora
+  maintenance: number;
+  failures: number; // reserva para impressões perdidas
+  packaging: number;
+  other: number;
+  /** Custo de produção: o que vai para o estoque e vira CMV quando vende. */
+  production: number;
+  /** Seu trabalho. Entra no preço, mas não no valor do estoque. */
+  labor: number;
+  /** production + labor: base da precificação. */
+  total: number;
+}
+
+export function productCost(
+  p: Product,
+  db: Pick<Db, "settings" | "printers" | "materials" | "packagings">,
+): CostBreakdown {
+  const s = db.settings;
+  const printer = db.printers.find((x) => x.id === p.printer_id);
+  const material = db.materials.find((x) => x.id === p.material_id);
+  const pack = db.packagings.find((x) => x.id === p.packaging_id);
+  const units = Math.max(1, p.units_per_print || 1);
+  const hours = p.print_hours || 0;
+
+  const filament = ((p.grams || 0) / 1000) * (material?.price_per_kg || 0) / units;
+  const energy = ((printer?.power_w || 0) / 1000) * hours * (s.kwh_price || 0) / units;
+  const machine =
+    printer && printer.life_hours > 0 ? (printer.price / printer.life_hours) * hours / units : 0;
+  const maintenance = (printer?.maintenance_per_hour || 0) * hours / units;
+  const printing = filament + energy + machine + maintenance;
+  const failures = printing * ((s.failure_rate_pct || 0) / 100);
+  const packaging = pack?.unit_cost || 0;
+  const other = p.other_costs || 0;
+  const production = printing + failures + packaging + other;
+  const labor = (s.labor_per_hour || 0) * ((p.labor_minutes || 0) / 60);
+
+  return {
+    filament,
+    energy,
+    machine,
+    maintenance,
+    failures,
+    packaging,
+    other,
+    production,
+    labor,
+    total: production + labor,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Precificação
+// ---------------------------------------------------------------------------
+
+export interface ChannelFees {
+  commissionPct: number; // 0..100
+  commissionCap: number; // R$ por item, 0 = sem teto
+  fixedFee: number; // R$ por item
+  taxPct: number; // 0..100
+}
+
+export function shopeeFees(s: Settings): ChannelFees {
+  return {
+    commissionPct: s.shopee_commission_pct,
+    commissionCap: s.shopee_commission_cap,
+    fixedFee: s.shopee_fixed_fee,
+    taxPct: s.tax_pct,
+  };
+}
+
+export function directFees(s: Settings): ChannelFees {
+  return { commissionPct: 0, commissionCap: 0, fixedFee: 0, taxPct: s.tax_pct };
+}
+
+/** Quanto sai de taxas e impostos para um item vendido a `price`. */
+export function feesFor(price: number, f: ChannelFees) {
+  let commission = price * (f.commissionPct / 100);
+  if (f.commissionCap > 0) commission = Math.min(commission, f.commissionCap);
+  const tax = price * (f.taxPct / 100);
+  return { commission, fixed: f.fixedFee, tax, total: commission + f.fixedFee + tax };
+}
+
+/**
+ * Menor preço que cobre `cost` e ainda deixa `marginPct` do preço como lucro.
+ * marginPct = 0 devolve o preço de empate (preço mínimo).
+ * Retorna NaN quando as porcentagens somam 100% ou mais (não existe preço possível).
+ */
+export function priceFor(cost: number, f: ChannelFees, marginPct = 0): number {
+  const m = marginPct / 100;
+  const t = f.taxPct / 100;
+  const c = f.commissionPct / 100;
+  const denom = 1 - c - t - m;
+  if (denom <= 0) return NaN;
+  const price = (cost + f.fixedFee) / denom;
+  if (f.commissionCap > 0 && price * c > f.commissionCap) {
+    // Acima do teto a comissão vira valor fixo.
+    const d2 = 1 - t - m;
+    if (d2 <= 0) return NaN;
+    return (cost + f.fixedFee + f.commissionCap) / d2;
+  }
+  return price;
+}
+
+export interface PriceAnalysis {
+  minPrice: number;
+  suggestedPrice: number;
+  /** Resultado com o preço praticado hoje. */
+  current: { price: number; fees: number; profit: number; marginPct: number } | null;
+}
+
+export function analyzePrice(cost: number, f: ChannelFees, targetMarginPct: number, price: number): PriceAnalysis {
+  const current =
+    price > 0
+      ? (() => {
+          const fees = feesFor(price, f).total;
+          const profit = price - fees - cost;
+          return { price, fees, profit, marginPct: (profit / price) * 100 };
+        })()
+      : null;
+  return {
+    minPrice: priceFor(cost, f, 0),
+    suggestedPrice: priceFor(cost, f, targetMarginPct),
+    current,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Estoque
+// ---------------------------------------------------------------------------
+
+export interface StockRow {
+  product: Product;
+  produced: number;
+  adjusted: number;
+  sold: number;
+  quantity: number;
+  avgCost: number;
+  value: number;
+}
+
+/** Custo médio ponderado das produções registradas até `upToDate` (inclusive). */
+export function averageCost(productId: string, movements: Movement[], upToDate?: string): number | null {
+  let qty = 0;
+  let total = 0;
+  for (const m of movements) {
+    if (m.product_id !== productId || m.kind !== "producao" || m.quantity <= 0) continue;
+    if (upToDate && m.date > upToDate) continue;
+    qty += m.quantity;
+    total += m.quantity * m.unit_cost;
+  }
+  return qty > 0 ? total / qty : null;
+}
+
+export function stock(db: Pick<Db, "products" | "movements" | "sales" | "settings" | "printers" | "materials" | "packagings">): StockRow[] {
+  return db.products.map((product) => {
+    let produced = 0;
+    let adjusted = 0;
+    for (const m of db.movements) {
+      if (m.product_id !== product.id) continue;
+      if (m.kind === "producao") produced += m.quantity;
+      else adjusted += m.quantity;
+    }
+    let sold = 0;
+    for (const s of db.sales) {
+      if (s.product_id === product.id && s.status !== "cancelada") sold += s.quantity;
+    }
+    const quantity = produced + adjusted - sold;
+    const avgCost = averageCost(product.id, db.movements) ?? productCost(product, db).production;
+    return { product, produced, adjusted, sold, quantity, avgCost, value: Math.max(0, quantity) * avgCost };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Lançamentos e DRE
+// ---------------------------------------------------------------------------
+
+/**
+ * Onde cada categoria aparece.
+ * - dre: entra no resultado do mês (despesa ou receita operacional)
+ * - caixa: só mexe no caixa (o custo já está no CMV, é investimento, ou é dinheiro dos sócios)
+ */
+export interface Category {
+  key: string;
+  label: string;
+  kind: "despesa" | "receita";
+  dre: boolean;
+  hint: string;
+}
+
+export const CATEGORIES: Category[] = [
+  { key: "marketing", label: "Marketing e anúncios", kind: "despesa", dre: true, hint: "Shopee Ads, impulsionamento, brindes de divulgação" },
+  { key: "manutencao", label: "Manutenção extra", kind: "despesa", dre: true, hint: "Conserto fora do previsto no custo/hora" },
+  { key: "software", label: "Software e assinaturas", kind: "despesa", dre: true, hint: "Modelos pagos, Patreon de designers, apps" },
+  { key: "fixas", label: "Despesas fixas", kind: "despesa", dre: true, hint: "Internet, aluguel de espaço, parte da conta de luz fora das impressões" },
+  { key: "frete", label: "Fretes e correios", kind: "despesa", dre: true, hint: "Envios fora da Shopee, coletas" },
+  { key: "bancarias", label: "Taxas bancárias", kind: "despesa", dre: true, hint: "Tarifas, maquininha" },
+  { key: "outras_despesas", label: "Outras despesas", kind: "despesa", dre: true, hint: "" },
+  { key: "insumos", label: "Compra de filamento e insumos", kind: "despesa", dre: false, hint: "Só caixa: o custo entra no DRE pelo CMV quando a peça é vendida" },
+  { key: "equipamento", label: "Compra de equipamento", kind: "despesa", dre: false, hint: "Só caixa: impressora e ferramentas viram depreciação no custo/hora" },
+  { key: "impostos_pagos", label: "Pagamento de impostos", kind: "despesa", dre: false, hint: "Só caixa: o imposto já é estimado sobre as vendas no DRE" },
+  { key: "retirada", label: "Retirada dos sócios", kind: "despesa", dre: false, hint: "Dinheiro que vocês tiram da empresa" },
+  { key: "outras_receitas", label: "Outras receitas", kind: "receita", dre: true, hint: "Serviço de impressão sob encomenda fora do estoque, etc." },
+  { key: "aporte", label: "Aporte dos sócios", kind: "receita", dre: false, hint: "Dinheiro que vocês colocam na empresa" },
+];
+
+export const categoryOf = (key: string) => CATEGORIES.find((c) => c.key === key);
+
+export const saleNet = (s: Sale) => s.gross - s.fees - s.shipping;
+
+export interface Dre {
+  month: string; // YYYY-MM
+  orders: number;
+  units: number;
+  grossRevenue: number;
+  marketplaceFees: number;
+  shipping: number;
+  taxes: number;
+  netRevenue: number;
+  cogs: number;
+  grossProfit: number;
+  expenses: { key: string; label: string; amount: number }[];
+  totalExpenses: number;
+  otherRevenue: number;
+  netResult: number;
+  withdrawals: number;
+  cashIn: number;
+  cashOut: number;
+}
+
+export function dre(month: string, db: Pick<Db, "sales" | "entries" | "settings">): Dre {
+  const inMonth = (d: string) => d.startsWith(month);
+  const sales = db.sales.filter((s) => s.status !== "cancelada" && inMonth(s.date));
+  const entries = db.entries.filter((e) => inMonth(e.date));
+
+  const grossRevenue = sum(sales, (s) => s.gross);
+  const marketplaceFees = sum(sales, (s) => s.fees);
+  const shipping = sum(sales, (s) => s.shipping);
+  const taxes = grossRevenue * ((db.settings.tax_pct || 0) / 100);
+  const netRevenue = grossRevenue - marketplaceFees - shipping - taxes;
+  const cogs = sum(sales, (s) => s.quantity * s.unit_cost);
+  const grossProfit = netRevenue - cogs;
+
+  const expenses = CATEGORIES.filter((c) => c.kind === "despesa" && c.dre).map((c) => ({
+    key: c.key,
+    label: c.label,
+    amount: sum(entries.filter((e) => e.category === c.key), (e) => e.amount),
+  }));
+  const totalExpenses = sum(expenses, (e) => e.amount);
+  const otherRevenue = sum(entries.filter((e) => e.category === "outras_receitas"), (e) => e.amount);
+  const netResult = grossProfit - totalExpenses + otherRevenue;
+
+  const withdrawals = sum(entries.filter((e) => e.category === "retirada"), (e) => e.amount);
+  const cashIn = sum(sales, saleNet) + sum(entries.filter((e) => e.kind === "receita"), (e) => e.amount);
+  const cashOut = sum(entries.filter((e) => e.kind === "despesa"), (e) => e.amount);
+
+  return {
+    month,
+    orders: new Set(sales.map((s) => s.order_id || s.id)).size,
+    units: sum(sales, (s) => s.quantity),
+    grossRevenue: round2(grossRevenue),
+    marketplaceFees: round2(marketplaceFees),
+    shipping: round2(shipping),
+    taxes: round2(taxes),
+    netRevenue: round2(netRevenue),
+    cogs: round2(cogs),
+    grossProfit: round2(grossProfit),
+    expenses,
+    totalExpenses: round2(totalExpenses),
+    otherRevenue: round2(otherRevenue),
+    netResult: round2(netResult),
+    withdrawals: round2(withdrawals),
+    cashIn: round2(cashIn),
+    cashOut: round2(cashOut),
+  };
+}
+
+function sum<T>(arr: T[], f: (x: T) => number) {
+  let t = 0;
+  for (const x of arr) t += f(x) || 0;
+  return t;
+}
+
+export function monthsOfYear(year: number) {
+  return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
+}
+
+export type { Entry };
