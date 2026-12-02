@@ -5,6 +5,7 @@ import { supabase } from "./lib/backend";
 import { DataProvider, useData } from "./lib/data";
 import Login from "./pages/Login";
 import { DialogHost } from "./components/dialog";
+import { Logo } from "./components/Logo";
 import Dashboard from "./pages/Dashboard";
 import Products from "./pages/Products";
 import Stock from "./pages/Stock";
@@ -83,7 +84,7 @@ function Shell({ email }: { email?: string }) {
       </aside>
 
       {/* topo (celular) */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-slate-50/95 pt-[env(safe-area-inset-top)] backdrop-blur lg:hidden">
         <Brand compact />
       </header>
 
@@ -128,12 +129,8 @@ function Shell({ email }: { email?: string }) {
 
 function Brand({ compact }: { compact?: boolean }) {
   return (
-    <div className={`flex items-center gap-2.5 ${compact ? "px-4 py-3" : "px-5 py-5"}`}>
-      <div className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-sm font-bold text-white">JS</div>
-      <div className="leading-tight">
-        <p className="font-bold text-slate-900">Estúdio JS</p>
-        <p className="text-[11px] text-slate-500">Impressão 3D · Gestão</p>
-      </div>
+    <div className={compact ? "px-4 py-3" : "px-5 py-6"}>
+      <Logo />
     </div>
   );
 }

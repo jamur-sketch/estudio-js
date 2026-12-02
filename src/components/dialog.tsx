@@ -36,18 +36,18 @@ export function DialogHost() {
     d.resolve(ok);
   };
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={() => close(false)}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4" onMouseDown={() => close(false)}>
       <div
         role="alertdialog"
         aria-modal="true"
-        className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+        className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === "Escape" && close(false)}
       >
         <p className="text-sm text-slate-700">{d.message}</p>
         <div className="mt-5 flex justify-end gap-2">
           {d.confirm && <button className="btn-ghost" onClick={() => close(false)}>Cancelar</button>}
-          <button className={d.confirm ? "btn bg-red-600 text-white hover:bg-red-700" : "btn-primary"} onClick={() => close(true)} autoFocus>
+          <button className={d.confirm ? "btn bg-red-600 font-semibold text-black hover:bg-red-700" : "btn-primary"} onClick={() => close(true)} autoFocus>
             {d.confirm ? "Confirmar" : "OK"}
           </button>
         </div>

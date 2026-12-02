@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "../lib/backend";
+import { Logo } from "../components/Logo";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -24,13 +25,8 @@ export default function Login() {
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-6">
-        <div className="flex items-center gap-2.5">
-          <div className="grid h-9 w-9 place-items-center rounded-lg bg-brand-600 text-sm font-bold text-white">JS</div>
-          <div>
-            <p className="font-bold text-slate-900">Estúdio JS</p>
-            <p className="text-xs text-slate-500">{signup ? "Criar acesso" : "Entrar"}</p>
-          </div>
-        </div>
+        <div className="pb-2 pt-2"><Logo size="lg" /></div>
+        <p className="text-center text-sm text-slate-500">{signup ? "Criar acesso" : "Entrar no sistema de gestão"}</p>
         <input className="input" type="email" placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
         <input className="input" type="password" placeholder="Senha" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete={signup ? "new-password" : "current-password"} />
         {msg && <p className="text-sm text-slate-600">{msg}</p>}
