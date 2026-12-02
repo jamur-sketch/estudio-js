@@ -3,7 +3,9 @@ import { useData } from "../lib/data";
 import { CATEGORIES, categoryOf } from "../lib/calc";
 import { dateBR, money, monthLabel, thisMonth, today, uid } from "../lib/format";
 import type { Entry } from "../lib/types";
-import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table, confirmDelete } from "../components/ui";
+import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table } from "../components/ui";
+import { confirmDelete, notify } from "../components/dialog";
+
 
 export default function Finance() {
   const { db, remove } = useData();
@@ -69,7 +71,7 @@ export default function Finance() {
                   {e.kind === "receita" ? "+" : "−"} {money(e.amount)}
                 </td>
                 <td className="td text-right">
-                  <button className="btn-danger px-2 py-1 text-xs" onClick={(ev) => { ev.stopPropagation(); if (confirmDelete("este lançamento")) void remove("entries", e.id); }}>Apagar</button>
+                  <button className="btn-danger px-2 py-1 text-xs" onClick={async (ev) => { ev.stopPropagation(); if (await confirmDelete("este lançamento")) void remove("entries", e.id); }}>Apagar</button>
                 </td>
               </tr>
             );
@@ -99,7 +101,7 @@ function EntryForm({ entry, onClose }: { entry: Entry; onClose: () => void }) {
   const isNew = !db.entries.some((x) => x.id === e.id);
 
   async function submit() {
-    if (!(e.amount > 0)) return alert("Informe o valor.");
+    if (!(e.amount > 0)) return notify("Informe o valor.");
     await save("entries", { ...e, description: e.description.trim() });
     onClose();
   }

@@ -5,7 +5,9 @@ import { averageCost, directFees, feesFor, productCost, saleNet, shopeeFees } fr
 import { dateBR, money, monthLabel, number, thisMonth, today, uid } from "../lib/format";
 import { FIELDS, autoMap, buildRows, findHeaderRow, parseCsv, type ImportRow, type Mapping } from "../lib/shopeeImport";
 import type { Db, Sale, SaleChannel } from "../lib/types";
-import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table, confirmDelete } from "../components/ui";
+import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table } from "../components/ui";
+import { confirmDelete, notify } from "../components/dialog";
+
 
 const CHANNEL: Record<SaleChannel, string> = { shopee: "Shopee", direta: "Direta", outro: "Outro" };
 
@@ -102,7 +104,7 @@ export default function Sales() {
                 <td className="td num">{money(saleNet(s))}</td>
                 <td className={`td num font-medium ${lucro < 0 ? "text-red-600" : "text-emerald-700"}`}>{money(lucro)}</td>
                 <td className="td text-right">
-                  <button className="btn-danger px-2 py-1 text-xs" onClick={(e) => { e.stopPropagation(); if (confirmDelete("esta venda")) void remove("sales", s.id); }}>Apagar</button>
+                  <button className="btn-danger px-2 py-1 text-xs" onClick={async (e) => { e.stopPropagation(); if (await confirmDelete("esta venda")) void remove("sales", s.id); }}>Apagar</button>
                 </td>
               </tr>
             );
@@ -136,7 +138,7 @@ function SaleForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   };
 
   async function submit() {
-    if (!s.quantity) return alert("Informe a quantidade.");
+    if (!s.quantity) return notify("Informe a quantidade.");
     const unit_cost = Math.round(costAt(db, s.product_id, s.date) * 10000) / 10000;
     // ao editar, mantém o custo original para o DRE do mês não mudar sozinho
     await save("sales", { ...s, unit_cost: isNew || s.product_id !== sale.product_id ? unit_cost : s.unit_cost });

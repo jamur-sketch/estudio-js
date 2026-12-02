@@ -37,15 +37,29 @@ const LS_KEY = "estudio-js:db:v1";
 
 class LocalBackend implements Backend {
   mode = "local" as const;
+  private memory: string | null = null;
+  private getRaw() {
+    try {
+      return localStorage.getItem(LS_KEY);
+    } catch {
+      return this.memory; // navegador sem armazenamento: dados só nesta aba
+    }
+  }
   private read(): Db {
-    const raw = localStorage.getItem(LS_KEY);
+    const raw = this.getRaw();
     if (!raw) return defaultDb();
     const parsed = JSON.parse(raw) as Partial<Db>;
     const base = defaultDb(true);
     return { ...base, ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } };
   }
   private write(db: Db) {
-    localStorage.setItem(LS_KEY, JSON.stringify(db));
+    const raw = JSON.stringify(db);
+    this.memory = raw;
+    try {
+      localStorage.setItem(LS_KEY, raw);
+    } catch {
+      /* sem armazenamento: fica em memória */
+    }
   }
   async load() {
     const db = this.read();

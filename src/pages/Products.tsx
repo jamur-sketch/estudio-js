@@ -3,7 +3,9 @@ import { useData } from "../lib/data";
 import { analyzePrice, directFees, productCost, shopeeFees, type CostBreakdown } from "../lib/calc";
 import { money, percent, uid } from "../lib/format";
 import type { Product } from "../lib/types";
-import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Table, confirmDelete } from "../components/ui";
+import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Table } from "../components/ui";
+import { confirmDelete, notify } from "../components/dialog";
+
 
 const blank = (): Product => ({
   id: uid(),
@@ -92,13 +94,13 @@ export default function Products() {
               <td className="td text-right">
                 <button
                   className="btn-danger px-2 py-1 text-xs"
-                  onClick={(e) => {
+                  onClick={async (e) => {
                     e.stopPropagation();
                     if (db.movements.some((m) => m.product_id === p.id) || db.sales.some((x) => x.product_id === p.id)) {
-                      alert("Este produto já tem produção ou vendas. Marque como inativo em vez de apagar.");
+                      notify("Este produto já tem produção ou vendas. Marque como inativo em vez de apagar.");
                       return;
                     }
-                    if (confirmDelete(p.name)) void remove("products", p.id);
+                    if (await confirmDelete(p.name)) void remove("products", p.id);
                   }}
                 >
                   Apagar
@@ -132,7 +134,7 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
   const isNew = !db.products.some((x) => x.id === p.id);
 
   async function submit() {
-    if (!p.name.trim()) return alert("Dê um nome ao produto.");
+    if (!p.name.trim()) return notify("Dê um nome ao produto.");
     await save("products", { ...p, name: p.name.trim(), sku: p.sku.trim() });
     onClose();
   }

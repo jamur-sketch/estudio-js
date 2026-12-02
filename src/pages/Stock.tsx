@@ -3,7 +3,9 @@ import { useData } from "../lib/data";
 import { productCost, stock } from "../lib/calc";
 import { dateBR, money, number, today, uid } from "../lib/format";
 import type { Movement } from "../lib/types";
-import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table, confirmDelete } from "../components/ui";
+import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table } from "../components/ui";
+import { confirmDelete, notify } from "../components/dialog";
+
 
 export default function Stock() {
   const { db, remove } = useData();
@@ -102,7 +104,7 @@ export default function Stock() {
               <td className="td num">{m.kind === "producao" ? money(m.unit_cost) : "—"}</td>
               <td className="td num">{m.kind === "producao" ? money(m.unit_cost * m.quantity) : "—"}</td>
               <td className="td text-right">
-                <button className="btn-danger px-2 py-1 text-xs" onClick={() => confirmDelete("este registro") && remove("movements", m.id)}>Apagar</button>
+                <button className="btn-danger px-2 py-1 text-xs" onClick={async () => (await confirmDelete("este registro")) && remove("movements", m.id)}>Apagar</button>
               </td>
             </tr>
           ))}
@@ -127,8 +129,8 @@ function MovementForm({ kind, onClose }: { kind: "producao" | "ajuste"; onClose:
   const cost = product ? productCost(product, db).production : 0;
 
   async function submit() {
-    if (!product) return alert("Escolha um produto.");
-    if (!units) return alert("Informe a quantidade.");
+    if (!product) return notify("Escolha um produto.");
+    if (!units) return notify("Informe a quantidade.");
     const m: Movement = {
       id: uid(),
       date,

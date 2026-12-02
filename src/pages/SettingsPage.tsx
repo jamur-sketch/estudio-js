@@ -3,7 +3,9 @@ import { useData } from "../lib/data";
 import { money, today, uid } from "../lib/format";
 import { DEFAULT_SETTINGS } from "../lib/seed";
 import type { Db, Material, Packaging, Printer, Settings } from "../lib/types";
-import { Field, NumberInput, PageHeader, confirmDelete } from "../components/ui";
+import { Field, NumberInput, PageHeader } from "../components/ui";
+import { ask, confirmDelete, notify } from "../components/dialog";
+
 
 export default function SettingsPage() {
   return (
@@ -114,9 +116,9 @@ function EditableList<T extends { id: string; active: boolean }>({
             </button>
             <button
               className="btn-danger px-2 text-xs"
-              onClick={() => {
-                if (usedBy(item.id)) return alert("Em uso por algum produto. Desative em vez de apagar.");
-                if (confirmDelete("este item")) void remove(table, item.id);
+              onClick={async () => {
+                if (usedBy(item.id)) return notify("Em uso por algum produto. Desative em vez de apagar.");
+                if (await confirmDelete("este item")) void remove(table, item.id);
               }}
             >
               Apagar
@@ -211,11 +213,11 @@ function BackupCard() {
     try {
       const data = JSON.parse(await f.text()) as Db;
       if (!data.settings || !Array.isArray(data.products)) throw new Error("arquivo não parece um backup do sistema");
-      if (!window.confirm("Substituir TODOS os dados atuais pelo backup?")) return;
+      if (!(await ask("Substituir TODOS os dados atuais pelo backup?"))) return;
       await replaceAll(data);
-      alert("Backup restaurado.");
+      notify("Backup restaurado.");
     } catch (e) {
-      alert(`Não foi possível restaurar: ${(e as Error).message}`);
+      notify(`Não foi possível restaurar: ${(e as Error).message}`);
     }
   }
 

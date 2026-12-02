@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/backend";
 import { DataProvider, useData } from "./lib/data";
 import Login from "./pages/Login";
+import { DialogHost } from "./components/dialog";
 import Dashboard from "./pages/Dashboard";
 import Products from "./pages/Products";
 import Stock from "./pages/Stock";
@@ -39,6 +40,7 @@ export default function App() {
     <HashRouter>
       <DataProvider>
         <Shell email={session?.user.email} />
+        <DialogHost />
       </DataProvider>
     </HashRouter>
   );

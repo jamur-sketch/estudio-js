@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { backend } from "./backend";
+import { notify } from "../components/dialog";
 import type { CollectionName, Db, Settings } from "./types";
 
 interface DataApi {
@@ -36,7 +37,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       try {
         await fn();
       } catch (e) {
-        alert(`Não foi possível salvar: ${errorMessage(e)}`);
+        notify(`Não foi possível salvar: ${errorMessage(e)}`);
         await reload();
         throw e;
       }
