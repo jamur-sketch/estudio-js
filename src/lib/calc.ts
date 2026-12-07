@@ -1,4 +1,4 @@
-import type { Db, Entry, Material, Movement, Product, Sale, Settings } from "./types";
+import type { Db, Entry, Material, Movement, Product, QueueItem, Sale, Settings } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -364,4 +364,71 @@ export function filamentStock(db: Pick<Db, "materials" | "material_moves" | "mov
       low: (bought > 0 || adjusted > 0) && grams < LOW_FILAMENT_G,
     };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Fila de impressão
+// ---------------------------------------------------------------------------
+
+export const isOpen = (q: QueueItem) => q.status === "pendente" || q.status === "imprimindo";
+
+export interface QueueLine {
+  item: QueueItem;
+  product: Product | undefined;
+  prints: number; // mesas necessárias
+  hours: number;
+  grams: number;
+}
+
+export function queueLine(item: QueueItem, db: Pick<Db, "products" | "settings">): QueueLine {
+  const product = db.products.find((p) => p.id === item.product_id);
+  const per = Math.max(1, product?.units_per_print || 1);
+  const prints = Math.ceil(item.quantity / per);
+  return {
+    item,
+    product,
+    prints,
+    hours: prints * (product?.print_hours || 0),
+    grams: product ? prints * gramsPerPrint(product, db.settings) : 0,
+  };
+}
+
+/** Filamento que a fila aberta vai consumir, comparado com o que há em estoque. */
+export function queueFilamentNeeds(db: Pick<Db, "queue" | "products" | "settings" | "materials" | "material_moves" | "movements">) {
+  const need = new Map<string, number>();
+  for (const q of db.queue.filter(isOpen)) {
+    const l = queueLine(q, db);
+    const mid = l.product?.material_id;
+    if (mid) need.set(mid, (need.get(mid) ?? 0) + l.grams);
+  }
+  const stockRows = filamentStock(db);
+  return [...need].map(([materialId, grams]) => {
+    const row = stockRows.find((r) => r.material.id === materialId);
+    const tracked = !!row && (row.bought > 0 || row.adjusted !== 0);
+    return { material: row?.material, grams, available: row?.grams ?? 0, tracked, short: tracked && (row?.grams ?? 0) < grams };
+  });
+}
+
+export interface Suggestion {
+  product: Product;
+  stock: number;
+  queued: number;
+  min: number;
+  quantity: number; // sugerido, arredondado para mesas cheias
+}
+
+/** Produtos abaixo do estoque mínimo (ou negativos por venda sem estoque), descontando o que já está na fila. */
+export function suggestions(db: Pick<Db, "products" | "movements" | "sales" | "queue" | "settings" | "printers" | "materials" | "packagings">): Suggestion[] {
+  const out: Suggestion[] = [];
+  for (const row of stock(db)) {
+    const p = row.product;
+    if (!p.active) continue;
+    const queued = db.queue.filter((q) => isOpen(q) && q.product_id === p.id).reduce((t, q) => t + q.quantity, 0);
+    const min = Math.max(0, p.min_stock || 0);
+    const missing = min - row.quantity - queued;
+    if (missing <= 0) continue;
+    const per = Math.max(1, p.units_per_print || 1);
+    out.push({ product: p, stock: row.quantity, queued, min, quantity: Math.ceil(missing / per) * per });
+  }
+  return out;
 }

@@ -120,15 +120,25 @@ export default function Stock() {
   );
 }
 
-function MovementForm({ kind, onClose }: { kind: "producao" | "ajuste"; onClose: () => void }) {
+export function MovementForm({
+  kind,
+  onClose,
+  preset,
+  onSaved,
+}: {
+  kind: "producao" | "ajuste";
+  onClose: () => void;
+  preset?: { productId: string; prints: number; units: number; notes?: string };
+  onSaved?: (m: Movement) => Promise<void> | void;
+}) {
   const { db, save } = useData();
-  const products = db.products.filter((p) => p.active);
-  const [productId, setProductId] = useState(products[0]?.id ?? "");
+  const products = db.products.filter((p) => p.active || p.id === preset?.productId);
+  const [productId, setProductId] = useState(preset?.productId ?? products[0]?.id ?? "");
   const [date, setDate] = useState(today());
-  const [prints, setPrints] = useState(1);
+  const [prints, setPrints] = useState(preset?.prints ?? 1);
   const product = db.products.find((p) => p.id === productId);
-  const [qty, setQty] = useState<number | null>(null);
-  const [notes, setNotes] = useState("");
+  const [qty, setQty] = useState<number | null>(preset?.units ?? null);
+  const [notes, setNotes] = useState(preset?.notes ?? "");
   const units = qty ?? (kind === "producao" ? prints * (product?.units_per_print ?? 1) : 0);
   const cost = product ? productCost(product, db).production : 0;
   const material = db.materials.find((m) => m.id === product?.material_id);
@@ -151,6 +161,7 @@ function MovementForm({ kind, onClose }: { kind: "producao" | "ajuste"; onClose:
       grams: kind === "producao" ? grams : 0,
     };
     await save("movements", m);
+    await onSaved?.(m);
     onClose();
   }
 

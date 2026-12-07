@@ -20,7 +20,7 @@ const PACK_ID = "00000000-0000-4000-8000-000000000003";
 
 export function defaultDb(empty = false): Db {
   if (empty) {
-    return { settings: DEFAULT_SETTINGS, printers: [], materials: [], packagings: [], products: [], movements: [], sales: [], cards: [], entries: [], material_moves: [] };
+    return { settings: DEFAULT_SETTINGS, printers: [], materials: [], packagings: [], products: [], movements: [], sales: [], cards: [], entries: [], material_moves: [], queue: [] };
   }
   return {
     settings: DEFAULT_SETTINGS,
@@ -47,6 +47,7 @@ export function defaultDb(empty = false): Db {
         sale_price: 14.9,
         active: true,
         notes: "Produto de exemplo: edite ou apague.",
+        min_stock: 0,
       },
     ],
     movements: [],
@@ -54,5 +55,6 @@ export function defaultDb(empty = false): Db {
     cards: [],
     entries: [],
     material_moves: [],
+    queue: [],
   };
 }

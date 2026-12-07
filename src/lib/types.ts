@@ -53,6 +53,7 @@ export interface Product {
   sale_price: number; // preço praticado hoje
   active: boolean;
   notes: string;
+  min_stock: number; // abaixo disso o sistema sugere imprimir
 }
 
 /** producao = peças boas que entraram no estoque; ajuste = correção manual (pode ser negativa). */
@@ -136,6 +137,24 @@ export interface Db {
   cards: Card[];
   entries: Entry[];
   material_moves: MaterialMove[];
+  queue: QueueItem[];
 }
 
 export type CollectionName = Exclude<keyof Db, "settings">;
+
+export type QueueStatus = "pendente" | "imprimindo" | "concluida" | "cancelada";
+
+/** Item da fila de impressão. */
+export interface QueueItem {
+  id: string;
+  created_at: string; // YYYY-MM-DD
+  product_id: string;
+  quantity: number; // peças boas necessárias
+  due_date: string | null; // prazo (ex.: data de envio do pedido)
+  order_ref: string; // nº do pedido, cliente…
+  notes: string;
+  status: QueueStatus;
+  position: number; // ordem na fila (menor = primeiro)
+  movement_id: string | null; // impressão registrada ao concluir
+  done_at: string | null;
+}

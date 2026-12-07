@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useData } from "../lib/data";
-import { analyzePrice, dre, filamentStock, productCost, saleNet, shopeeFees, stock } from "../lib/calc";
-import { money, monthLabel, percent, thisMonth } from "../lib/format";
+import { analyzePrice, dre, filamentStock, isOpen, productCost, saleNet, shopeeFees, stock, suggestions } from "../lib/calc";
+import { money, monthLabel, percent, thisMonth, today } from "../lib/format";
 import { PageHeader, Stat } from "../components/ui";
 
 function prevMonth(ym: string) {
@@ -25,6 +25,9 @@ export default function Dashboard() {
     .map((p) => ({ p, a: analyzePrice(productCost(p, db).total, shopeeFees(db.settings), db.settings.target_margin_pct, p.sale_price) }))
     .filter(({ a }) => a.current && a.current.profit < 0);
   const lowFilament = filamentStock(db).filter((r) => r.low && r.material.active);
+  const queueOpen = db.queue.filter(isOpen);
+  const overdue = queueOpen.filter((q) => q.due_date && q.due_date < today()).length;
+  const toSuggest = suggestions(db).length;
   const unlinked = db.sales.filter((s) => !s.product_id && s.status !== "cancelada" && s.date.startsWith(month)).length;
 
   // mais vendidos no mês
@@ -88,19 +91,25 @@ export default function Dashboard() {
                 <Link to="/estoque" className="hover:underline"><b>{r.material.name}{r.material.color && ` ${r.material.color}`}</b> está acabando: {Math.max(0, Math.round(r.grams))} g.</Link>
               </li>
             ))}
+            {overdue > 0 && (
+              <li className="text-red-700"><Link to="/fila" className="hover:underline">{overdue} item(ns) da fila de impressão com prazo vencido.</Link></li>
+            )}
+            {toSuggest > 0 && (
+              <li className="text-amber-700"><Link to="/fila" className="hover:underline">{toSuggest} produto(s) precisando de reposição: veja as sugestões na fila.</Link></li>
+            )}
             {unlinked > 0 && (
               <li className="text-amber-700"><Link to="/vendas" className="hover:underline">{unlinked} venda(s) do mês sem produto ligado: não dão baixa no estoque.</Link></li>
             )}
             {db.products.length === 0 && (
               <li><Link to="/config" className="text-brand-600 hover:underline">Comece por Configurações: ajuste impressora, filamentos e embalagens.</Link></li>
             )}
-            {belowMin.length + negative.length + unlinked + lowFilament.length === 0 && db.products.length > 0 && <li className="text-slate-500">Tudo certo por aqui.</li>}
+            {belowMin.length + negative.length + unlinked + lowFilament.length + overdue + toSuggest === 0 && db.products.length > 0 && <li className="text-slate-500">Tudo certo por aqui.</li>}
           </ul>
         </div>
       </div>
 
       <div className="mt-5 grid grid-cols-3 gap-3">
-        <Link to="/estoque" className="card p-4 text-center text-sm font-medium text-brand-700 hover:bg-brand-50">+ Impressão</Link>
+        <Link to="/fila" className="card p-4 text-center text-sm font-medium text-brand-700 hover:bg-brand-50">Fila ({queueOpen.length})</Link>
         <Link to="/vendas" className="card p-4 text-center text-sm font-medium text-brand-700 hover:bg-brand-50">+ Venda</Link>
         <Link to="/financeiro" className="card p-4 text-center text-sm font-medium text-brand-700 hover:bg-brand-50">+ Despesa</Link>
       </div>

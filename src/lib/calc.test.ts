@@ -149,3 +149,43 @@ describe("estoque de filamento", () => {
     expect(r.low).toBe(false);
   });
 });
+
+describe("fila de impressão", () => {
+  const item = (over: Partial<import("./types").QueueItem>) => ({
+    id: "q", created_at: "2026-12-07", product_id: "", quantity: 1, due_date: null, order_ref: "", notes: "",
+    status: "pendente" as const, position: 0, movement_id: null, done_at: null, ...over,
+  });
+
+  it("calcula mesas, horas e gramas", async () => {
+    const { queueLine } = await import("./calc");
+    const d = defaultDb();
+    const p = d.products[0]; // 8 por mesa, 2 h, 40 g
+    const l = queueLine(item({ product_id: p.id, quantity: 10 }), d);
+    expect(l.prints).toBe(2);
+    expect(l.hours).toBe(4);
+    expect(l.grams).toBeCloseTo(84);
+  });
+
+  it("sugere o que falta para o estoque mínimo, descontando a fila e arredondando para mesa cheia", async () => {
+    const { suggestions } = await import("./calc");
+    const d = defaultDb();
+    const p = d.products[0];
+    p.min_stock = 10;
+    d.movements.push({ id: "m", date: "2026-12-01", product_id: p.id, kind: "producao", quantity: 3, unit_cost: 1, notes: "", material_id: null, grams: null });
+    d.queue.push(item({ product_id: p.id, quantity: 2 }));
+    const [s] = suggestions(d);
+    expect(s.stock).toBe(3);
+    expect(s.queued).toBe(2);
+    expect(s.quantity).toBe(8); // faltam 5 → 1 mesa de 8
+    d.queue.push(item({ id: "q2", product_id: p.id, quantity: 8 }));
+    expect(suggestions(d)).toHaveLength(0);
+  });
+
+  it("venda sem estoque gera sugestão mesmo sem mínimo", async () => {
+    const { suggestions } = await import("./calc");
+    const d = defaultDb();
+    const p = d.products[0];
+    d.sales.push({ id: "s", date: "2026-12-07", channel: "shopee", order_id: "X", product_id: p.id, description: "", quantity: 2, gross: 30, fees: 10, shipping: 0, unit_cost: 3, status: "concluida" });
+    expect(suggestions(d)[0].quantity).toBe(8);
+  });
+});

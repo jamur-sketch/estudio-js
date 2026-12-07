@@ -8,6 +8,7 @@ import { DialogHost } from "./components/dialog";
 import { Logo } from "./components/Logo";
 import Dashboard from "./pages/Dashboard";
 import Products from "./pages/Products";
+import Queue from "./pages/Queue";
 import Stock from "./pages/Stock";
 import Sales from "./pages/Sales";
 import Finance from "./pages/Finance";
@@ -16,6 +17,7 @@ import SettingsPage from "./pages/SettingsPage";
 
 const NAV = [
   { to: "/", label: "Painel", icon: "◧" },
+  { to: "/fila", label: "Fila de impressão", short: "Fila", icon: "▶" },
   { to: "/produtos", label: "Produtos", icon: "◇" },
   { to: "/estoque", label: "Produção e estoque", short: "Estoque", icon: "▤" },
   { to: "/vendas", label: "Vendas", icon: "⇡" },
@@ -97,6 +99,7 @@ function Shell({ email }: { email?: string }) {
       <main className="mx-auto max-w-6xl px-4 py-6 pb-28 sm:px-6 lg:pb-10">
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/fila" element={<Queue />} />
           <Route path="/produtos" element={<Products />} />
           <Route path="/estoque" element={<Stock />} />
           <Route path="/vendas" element={<Sales />} />
@@ -108,7 +111,7 @@ function Shell({ email }: { email?: string }) {
       </main>
 
       {/* navegação inferior (celular) */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-8 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
         {NAV.map((n) => (
           <NavLink
             key={n.to}

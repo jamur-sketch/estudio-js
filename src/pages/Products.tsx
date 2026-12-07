@@ -22,6 +22,7 @@ const blank = (): Product => ({
   sale_price: 0,
   active: true,
   notes: "",
+  min_stock: 0,
 });
 
 export default function Products() {
@@ -183,6 +184,10 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
               <Field label="Preço de venda atual" hint="Deixe 0 se ainda não definiu"><NumberInput value={p.sale_price} onChange={(v) => set("sale_price", v)} prefix="R$" min={0} /></Field>
             </div>
           </Section>
+
+          <Field label="Estoque mínimo" hint="Quando o estoque ficar abaixo disso, a peça aparece como sugestão na Fila de impressão. 0 = só sob demanda" className="sm:max-w-xs">
+            <NumberInput value={p.min_stock} onChange={(v) => set("min_stock", Math.max(0, Math.round(v)))} suffix="un" min={0} step="1" />
+          </Field>
 
           <Field label="Observações"><textarea className="input min-h-[60px]" value={p.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
           <label className="flex items-center gap-2 text-sm text-slate-600">

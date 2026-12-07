@@ -26,6 +26,7 @@ export const COLLECTIONS: CollectionName[] = [
   "cards",
   "entries",
   "material_moves",
+  "queue",
 ];
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -54,6 +55,7 @@ class LocalBackend implements Backend {
     const base = defaultDb(true);
     const db = { ...base, ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } };
     // lançamentos de antes do parcelamento
+    db.products = db.products.map((p) => ({ ...p, min_stock: p.min_stock ?? 0 }));
     db.movements = db.movements.map((m) => ({ material_id: null, grams: null, ...(m as Partial<Movement>) }) as Movement);
     db.entries = db.entries.map((e) => ({ payment_method: "", installment: 1, installments: 1, group_id: null, competence_date: null, card_id: null, ...(e as Partial<Entry>) }) as Entry);
     return db;
