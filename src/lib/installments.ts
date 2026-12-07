@@ -52,7 +52,7 @@ export function buildInstallments(p: Purchase, groupId: string = uid()): Entry[]
     payment_method: p.payment_method,
     installment: i + 1,
     installments: n,
-    group_id: n > 1 ? groupId : null,
+    group_id: groupId,
     competence_date: p.purchaseDate,
     card_id: p.payment_method === "credito" ? p.card_id : null,
   }));

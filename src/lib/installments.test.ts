@@ -18,7 +18,7 @@ describe("parcelamento", () => {
 
   it("à vista não cria grupo e reconstrói a compra", () => {
     const [one] = buildInstallments({ kind: "despesa", category: "insumos", description: "x", payment_method: "pix", total: 50, installments: 1, purchaseDate: "2026-12-02", firstDue: "2026-12-02", card_id: null });
-    expect(one.group_id).toBeNull();
+    expect(one.group_id).toBeTruthy();
     const rows = buildInstallments({ kind: "despesa", category: "insumos", description: "y", payment_method: "credito", total: 90, installments: 3, purchaseDate: "2026-12-02", firstDue: "2027-01-02", card_id: null });
     const { purchase } = purchaseOf(rows[1], [one, ...rows]);
     expect(purchase.total).toBe(90);

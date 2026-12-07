@@ -1,4 +1,4 @@
-import type { Db, Entry, Movement, Product, Sale, Settings } from "./types";
+import type { Db, Entry, Material, Movement, Product, Sale, Settings } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -307,3 +307,61 @@ export function monthsOfYear(year: number) {
 }
 
 export type { Entry };
+
+// ---------------------------------------------------------------------------
+// Estoque de filamento
+// ---------------------------------------------------------------------------
+
+/** Gramas de filamento por impressão (mesa inteira), incluindo a reserva de falhas. */
+export function gramsPerPrint(p: Product, s: Settings) {
+  return (p.grams || 0) * (1 + (s.failure_rate_pct || 0) / 100);
+}
+
+/** Filamento consumido por um registro de produção (registros antigos: calcula pela ficha). */
+export function movementGrams(m: Movement, db: Pick<Db, "products" | "settings">): { materialId: string | null; grams: number } {
+  if (m.kind !== "producao") return { materialId: null, grams: 0 };
+  if (m.grams != null) return { materialId: m.material_id, grams: m.grams };
+  const p = db.products.find((x) => x.id === m.product_id);
+  if (!p) return { materialId: null, grams: 0 };
+  const prints = m.quantity / Math.max(1, p.units_per_print || 1);
+  return { materialId: p.material_id, grams: prints * gramsPerPrint(p, db.settings) };
+}
+
+export const LOW_FILAMENT_G = 250;
+
+export interface FilamentRow {
+  material: Material;
+  bought: number;
+  adjusted: number;
+  used: number;
+  grams: number;
+  value: number;
+  low: boolean;
+}
+
+export function filamentStock(db: Pick<Db, "materials" | "material_moves" | "movements" | "products" | "settings">): FilamentRow[] {
+  return db.materials.map((material) => {
+    let bought = 0;
+    let adjusted = 0;
+    for (const mv of db.material_moves) {
+      if (mv.material_id !== material.id) continue;
+      if (mv.kind === "compra") bought += mv.grams;
+      else adjusted += mv.grams;
+    }
+    let used = 0;
+    for (const m of db.movements) {
+      const g = movementGrams(m, db);
+      if (g.materialId === material.id) used += g.grams;
+    }
+    const grams = bought + adjusted - used;
+    return {
+      material,
+      bought,
+      adjusted,
+      used,
+      grams,
+      value: (Math.max(0, grams) / 1000) * material.price_per_kg,
+      low: (bought > 0 || adjusted > 0) && grams < LOW_FILAMENT_G,
+    };
+  });
+}

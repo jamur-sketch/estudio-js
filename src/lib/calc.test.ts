@@ -64,9 +64,9 @@ describe("estoque e DRE", () => {
     const d = db();
     const pid = d.products[0].id;
     d.movements.push(
-      { id: "m1", date: "2026-12-01", product_id: pid, kind: "producao", quantity: 10, unit_cost: 2, notes: "" },
-      { id: "m2", date: "2026-12-02", product_id: pid, kind: "producao", quantity: 10, unit_cost: 4, notes: "" },
-      { id: "m3", date: "2026-12-02", product_id: pid, kind: "ajuste", quantity: -1, unit_cost: 0, notes: "" },
+      { id: "m1", date: "2026-12-01", product_id: pid, kind: "producao", quantity: 10, unit_cost: 2, notes: "", material_id: null, grams: null },
+      { id: "m2", date: "2026-12-02", product_id: pid, kind: "producao", quantity: 10, unit_cost: 4, notes: "", material_id: null, grams: null },
+      { id: "m3", date: "2026-12-02", product_id: pid, kind: "ajuste", quantity: -1, unit_cost: 0, notes: "", material_id: null, grams: null },
     );
     d.sales.push(
       { id: "s1", date: "2026-12-03", channel: "shopee", order_id: "A", product_id: pid, description: "", quantity: 4, gross: 60, fees: 20, shipping: 0, unit_cost: 3, status: "concluida" },
@@ -125,5 +125,27 @@ describe("estoque e DRE", () => {
       expect(r.afterEquipment).toBe(-300);
     }
     expect(dre("2027-10", d).equipmentPayments).toBe(0);
+  });
+});
+
+describe("estoque de filamento", () => {
+  it("compra entra, impressão consome (com reserva de falhas), ajuste corrige", async () => {
+    const { filamentStock } = await import("./calc");
+    const d = defaultDb();
+    const mat = d.materials[0].id;
+    const p = d.products[0]; // 40 g por mesa de 8 peças, falhas 5%
+    d.material_moves.push(
+      { id: "c1", date: "2026-12-01", material_id: mat, kind: "compra", grams: 1000, price_per_kg: 100, entry_group_id: null, notes: "" },
+      { id: "a1", date: "2026-12-03", material_id: mat, kind: "ajuste", grams: -20, price_per_kg: 0, entry_group_id: null, notes: "" },
+    );
+    d.movements.push(
+      { id: "m1", date: "2026-12-02", product_id: p.id, kind: "producao", quantity: 16, unit_cost: 1, notes: "", material_id: mat, grams: 84 },
+      { id: "m2", date: "2026-12-02", product_id: p.id, kind: "producao", quantity: 8, unit_cost: 1, notes: "", material_id: null, grams: null }, // antigo
+    );
+    const r = filamentStock(d)[0];
+    expect(r.used).toBeCloseTo(84 + 42);
+    expect(r.grams).toBeCloseTo(1000 - 20 - 126);
+    expect(r.value).toBeCloseTo(0.854 * 100);
+    expect(r.low).toBe(false);
   });
 });

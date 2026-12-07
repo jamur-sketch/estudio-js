@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { useData } from "../lib/data";
 import { CATEGORIES, categoryOf } from "../lib/calc";
-import { dateBR, money, monthLabel, thisMonth, today } from "../lib/format";
+import { dateBR, money, monthLabel, number, thisMonth, today, uid } from "../lib/format";
 import { PAYMENT_METHODS, addMonths, allowsInstallments, buildInstallments, cardDueDate, paymentLabel, purchaseOf, type Purchase } from "../lib/installments";
-import type { Card, Entry } from "../lib/types";
+import type { Card, Entry, MaterialMove } from "../lib/types";
 import { Link } from "react-router-dom";
 import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table } from "../components/ui";
 import { ask, notify } from "../components/dialog";
@@ -34,6 +34,8 @@ export default function Finance() {
     const msg = rows.length > 1 ? `Apagar a compra inteira (${rows.length} parcelas)? Isso não pode ser desfeito.` : "Apagar este lançamento? Isso não pode ser desfeito.";
     if (!(await ask(msg))) return;
     for (const r of rows) await remove("entries", r.id);
+    const group = rows[0]?.group_id;
+    for (const mv of db.material_moves.filter((m) => group && m.entry_group_id === group)) await remove("material_moves", mv.id);
   }
 
   return (
@@ -132,6 +134,18 @@ const blank = (kind: Entry["kind"]): Purchase => ({
 
 function EntryForm({ initial, rows, onClose }: { initial: Purchase; rows: Entry[]; onClose: () => void }) {
   const { db, save, remove } = useData();
+  const groupId = rows[0]?.group_id ?? uid();
+  const oldMove = db.material_moves.find((m) => m.entry_group_id === groupId && m.kind === "compra");
+  const materials = db.materials.filter((m) => m.active || m.id === oldMove?.material_id);
+  const [restock, setRestock] = useState({
+    enabled: initial.category === "insumos" && (rows.length === 0 || !!oldMove),
+    material_id: oldMove?.material_id ?? materials[0]?.id ?? "",
+    rolls: oldMove ? Math.max(1, Math.round(oldMove.grams / 1000)) : 1,
+    gramsPerRoll: oldMove ? Math.round(oldMove.grams / Math.max(1, Math.round(oldMove.grams / 1000))) : 1000,
+    updatePrice: true,
+  });
+  const restockGrams = restock.rolls * restock.gramsPerRoll;
+  const restockMaterial = db.materials.find((m) => m.id === restock.material_id);
   const cards = db.cards.filter((c) => c.active || c.id === initial.card_id);
   const [p, setP] = useState<Purchase>(() =>
     initial.payment_method === "credito" && !initial.card_id && rows.length === 0 && cards.length === 1 ? { ...initial, card_id: cards[0].id } : initial,
@@ -163,9 +177,24 @@ function EntryForm({ initial, rows, onClose }: { initial: Purchase; rows: Entry[
   async function submit() {
     if (!(p.total > 0)) return notify("Informe o valor.");
     if (p.payment_method === "credito" && cards.length > 0 && !p.card_id) return notify("Escolha qual cartão foi usado.");
-    const fresh = buildInstallments({ ...p, description: p.description.trim(), installments: n });
-    for (const r of rows) await remove("entries", r.id);
+    const doRestock = p.category === "insumos" && restock.enabled;
+    if (doRestock && !restockMaterial) return notify("Escolha qual filamento entrou no estoque.");
+    if (doRestock && !(restockGrams > 0)) return notify("Informe a quantidade de filamento.");
+    const description = p.description.trim() || (doRestock && restockMaterial ? `${restockMaterial.name}${restockMaterial.color ? ` ${restockMaterial.color}` : ""}` : "");
+    const fresh = buildInstallments({ ...p, description, installments: n }, groupId);
+    // salva primeiro e só depois remove as parcelas antigas: se der erro, nada se perde
     await save("entries", fresh);
+    for (const r of rows) await remove("entries", r.id);
+    for (const mv of db.material_moves.filter((m) => m.entry_group_id === groupId)) await remove("material_moves", mv.id);
+    if (doRestock && restockMaterial) {
+      const pricePerKg = Math.round((p.total / (restockGrams / 1000)) * 100) / 100;
+      const mv: MaterialMove = {
+        id: uid(), date: p.purchaseDate, material_id: restockMaterial.id, kind: "compra", grams: restockGrams,
+        price_per_kg: pricePerKg, entry_group_id: groupId, notes: description,
+      };
+      await save("material_moves", mv);
+      if (restock.updatePrice && pricePerKg !== restockMaterial.price_per_kg) await save("materials", { ...restockMaterial, price_per_kg: pricePerKg });
+    }
     onClose();
   }
 
@@ -220,6 +249,39 @@ function EntryForm({ initial, rows, onClose }: { initial: Purchase; rows: Entry[
           >
             <input className="input" type="date" value={p.firstDue} onChange={(ev) => { if (!ev.target.value) return; setDueTouched(true); setP({ ...p, firstDue: ev.target.value }); }} />
           </Field>
+        )}
+
+        {p.category === "insumos" && p.kind === "despesa" && (
+          <div className="rounded-xl border border-slate-200 p-4">
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-800">
+              <input type="checkbox" checked={restock.enabled} onChange={(ev) => setRestock({ ...restock, enabled: ev.target.checked })} />
+              Dar entrada no estoque de filamento
+            </label>
+            {restock.enabled && (materials.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500"><Link to="/config" className="text-brand-600 hover:underline">Cadastre o filamento em Configurações</Link> primeiro.</p>
+            ) : (
+              <div className="mt-3 space-y-3">
+                <Field label="Filamento">
+                  <select className="input" value={restock.material_id} onChange={(ev) => setRestock({ ...restock, material_id: ev.target.value })}>
+                    {materials.map((m) => <option key={m.id} value={m.id}>{m.name}{m.color && ` (${m.color})`}</option>)}
+                  </select>
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Rolos"><NumberInput value={restock.rolls} onChange={(v) => setRestock({ ...restock, rolls: Math.max(1, Math.round(v)) })} min={1} step="1" /></Field>
+                  <Field label="Peso de cada rolo"><NumberInput value={restock.gramsPerRoll} onChange={(v) => setRestock({ ...restock, gramsPerRoll: Math.max(0, Math.round(v)) })} suffix="g" min={0} step="50" /></Field>
+                </div>
+                {p.total > 0 && restockGrams > 0 && (
+                  <label className="flex items-start gap-2 text-sm text-slate-600">
+                    <input className="mt-1" type="checkbox" checked={restock.updatePrice} onChange={(ev) => setRestock({ ...restock, updatePrice: ev.target.checked })} />
+                    <span>
+                      Entram <b>{number(restockGrams / 1000)} kg</b> a <b>{money(p.total / (restockGrams / 1000))}/kg</b>.
+                      Atualizar o preço por kg do filamento{restockMaterial && ` (hoje ${money(restockMaterial.price_per_kg)})`}, que é usado no custo dos produtos.
+                    </span>
+                  </label>
+                )}
+              </div>
+            ))}
+          </div>
         )}
 
         {n > 1 && preview.length > 0 && (

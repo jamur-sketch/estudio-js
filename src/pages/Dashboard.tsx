@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useData } from "../lib/data";
-import { analyzePrice, dre, productCost, saleNet, shopeeFees, stock } from "../lib/calc";
+import { analyzePrice, dre, filamentStock, productCost, saleNet, shopeeFees, stock } from "../lib/calc";
 import { money, monthLabel, percent, thisMonth } from "../lib/format";
 import { PageHeader, Stat } from "../components/ui";
 
@@ -24,6 +24,7 @@ export default function Dashboard() {
     .filter((p) => p.active && p.sale_price > 0)
     .map((p) => ({ p, a: analyzePrice(productCost(p, db).total, shopeeFees(db.settings), db.settings.target_margin_pct, p.sale_price) }))
     .filter(({ a }) => a.current && a.current.profit < 0);
+  const lowFilament = filamentStock(db).filter((r) => r.low && r.material.active);
   const unlinked = db.sales.filter((s) => !s.product_id && s.status !== "cancelada" && s.date.startsWith(month)).length;
 
   // mais vendidos no mês
@@ -82,13 +83,18 @@ export default function Dashboard() {
                 <Link to="/estoque" className="hover:underline"><b>{r.product.name}</b> está com estoque negativo ({r.quantity}). Registre a impressão.</Link>
               </li>
             ))}
+            {lowFilament.map((r) => (
+              <li key={r.material.id} className="text-amber-700">
+                <Link to="/estoque" className="hover:underline"><b>{r.material.name}{r.material.color && ` ${r.material.color}`}</b> está acabando: {Math.max(0, Math.round(r.grams))} g.</Link>
+              </li>
+            ))}
             {unlinked > 0 && (
               <li className="text-amber-700"><Link to="/vendas" className="hover:underline">{unlinked} venda(s) do mês sem produto ligado: não dão baixa no estoque.</Link></li>
             )}
             {db.products.length === 0 && (
               <li><Link to="/config" className="text-brand-600 hover:underline">Comece por Configurações: ajuste impressora, filamentos e embalagens.</Link></li>
             )}
-            {belowMin.length + negative.length + unlinked === 0 && db.products.length > 0 && <li className="text-slate-500">Tudo certo por aqui.</li>}
+            {belowMin.length + negative.length + unlinked + lowFilament.length === 0 && db.products.length > 0 && <li className="text-slate-500">Tudo certo por aqui.</li>}
           </ul>
         </div>
       </div>

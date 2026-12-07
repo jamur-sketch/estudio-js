@@ -1,20 +1,22 @@
 import { useMemo, useState } from "react";
 import { useData } from "../lib/data";
-import { productCost, stock } from "../lib/calc";
+import { filamentStock, gramsPerPrint, productCost, stock, LOW_FILAMENT_G } from "../lib/calc";
 import { dateBR, money, number, today, uid } from "../lib/format";
-import type { Movement } from "../lib/types";
+import type { MaterialMove, Movement } from "../lib/types";
 import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Stat, Table } from "../components/ui";
 import { confirmDelete, notify } from "../components/dialog";
 
 
 export default function Stock() {
   const { db, remove } = useData();
-  const [tab, setTab] = useState<"estoque" | "historico">("estoque");
+  const [tab, setTab] = useState<"estoque" | "filamentos" | "historico">("estoque");
   const [form, setForm] = useState<null | "producao" | "ajuste">(null);
   const rows = useMemo(() => stock(db).filter((r) => r.product.active || r.quantity !== 0), [db]);
   const totalUnits = rows.reduce((t, r) => t + Math.max(0, r.quantity), 0);
   const totalValue = rows.reduce((t, r) => t + r.value, 0);
   const productName = (id: string) => db.products.find((p) => p.id === id)?.name ?? "(produto apagado)";
+  const filaments = useMemo(() => filamentStock(db).filter((r) => r.material.active || r.grams > 0), [db]);
+  const filamentKg = filaments.reduce((t, r) => t + Math.max(0, r.grams), 0) / 1000;
   const history = [...db.movements].sort((a, b) => b.date.localeCompare(a.date));
 
   return (
@@ -33,18 +35,20 @@ export default function Stock() {
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Stat label="Peças em estoque" value={number(totalUnits)} />
         <Stat label="Valor do estoque (custo)" value={money(totalValue)} />
-        <Stat label="Produtos com estoque" value={rows.filter((r) => r.quantity > 0).length} />
+        <Stat label="Filamento em estoque" value={`${number(filamentKg)} kg`} hint={filaments.some((f) => f.low) ? "Tem filamento acabando" : undefined} />
       </div>
 
       <div className="mb-3 flex gap-1 rounded-lg bg-slate-100 p-1 text-sm sm:inline-flex">
-        {(["estoque", "historico"] as const).map((t) => (
+        {(["estoque", "filamentos", "historico"] as const).map((t) => (
           <button key={t} className={`flex-1 whitespace-nowrap rounded-md px-3 py-1.5 font-medium ${tab === t ? "bg-white shadow-sm" : "text-slate-500"}`} onClick={() => setTab(t)}>
-            {t === "estoque" ? "Estoque atual" : "Histórico"}
+            {t === "estoque" ? "Peças" : t === "filamentos" ? "Filamentos" : "Histórico"}
           </button>
         ))}
       </div>
 
-      {tab === "estoque" ? (
+      {tab === "filamentos" ? (
+        <FilamentTab rows={filaments} />
+      ) : tab === "estoque" ? (
         rows.length === 0 ? (
           <Empty>Cadastre produtos e registre impressões para formar o estoque.</Empty>
         ) : (
@@ -127,6 +131,10 @@ function MovementForm({ kind, onClose }: { kind: "producao" | "ajuste"; onClose:
   const [notes, setNotes] = useState("");
   const units = qty ?? (kind === "producao" ? prints * (product?.units_per_print ?? 1) : 0);
   const cost = product ? productCost(product, db).production : 0;
+  const material = db.materials.find((m) => m.id === product?.material_id);
+  const filament = material ? filamentStock(db).find((r) => r.material.id === material.id) : undefined;
+  const tracked = !!filament && (filament.bought > 0 || filament.adjusted !== 0);
+  const grams = kind === "producao" && product ? Math.round(prints * gramsPerPrint(product, db.settings)) : 0;
 
   async function submit() {
     if (!product) return notify("Escolha um produto.");
@@ -139,6 +147,8 @@ function MovementForm({ kind, onClose }: { kind: "producao" | "ajuste"; onClose:
       quantity: units,
       unit_cost: kind === "producao" ? Math.round(cost * 10000) / 10000 : 0,
       notes: notes.trim(),
+      material_id: kind === "producao" ? (material?.id ?? null) : null,
+      grams: kind === "producao" ? grams : 0,
     };
     await save("movements", m);
     onClose();
@@ -173,6 +183,12 @@ function MovementForm({ kind, onClose }: { kind: "producao" | "ajuste"; onClose:
           {kind === "producao" && (
             <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
               Custo de produção: <b>{money(cost)}</b> por peça · entra no estoque <b>{money(cost * units)}</b>
+              {material && grams > 0 && (
+                <p className={`mt-1 ${tracked && filament!.grams - grams < 0 ? "text-red-600" : ""}`}>
+                  Consome <b>{number(grams)} g</b> de {material.name}{material.color && ` (${material.color})`}
+                  {tracked && <> · restam <b>{number(Math.round(filament!.grams - grams))} g</b></>}
+                </p>
+              )}
             </div>
           )}
           <div className="flex justify-end gap-2">
@@ -181,6 +197,82 @@ function MovementForm({ kind, onClose }: { kind: "producao" | "ajuste"; onClose:
           </div>
         </div>
       )}
+    </Modal>
+  );
+}
+
+function FilamentTab({ rows }: { rows: ReturnType<typeof filamentStock> }) {
+  const [adjusting, setAdjusting] = useState<ReturnType<typeof filamentStock>[number] | null>(null);
+  if (rows.length === 0) return <Empty>Cadastre seus filamentos em Configurações.</Empty>;
+  return (
+    <>
+      <Table
+        head={
+          <tr>
+            <th className="th">Filamento</th>
+            <th className="th num">Comprado</th>
+            <th className="th num">Usado</th>
+            <th className="th num">Em estoque</th>
+            <th className="th num">Valor</th>
+            <th className="th"></th>
+          </tr>
+        }
+      >
+        {rows.map((r) => (
+          <tr key={r.material.id}>
+            <td className="td">
+              <p className="font-medium text-slate-900">{r.material.name}</p>
+              <p className="text-xs text-slate-400">{[r.material.kind, r.material.color].filter(Boolean).join(" · ")} · {money(r.material.price_per_kg)}/kg</p>
+            </td>
+            <td className="td num">{grams(r.bought)}</td>
+            <td className="td num">{grams(r.used)}</td>
+            <td className="td num">
+              {r.grams < 0 ? <Badge tone="red">{grams(r.grams)}</Badge> : r.low ? <Badge tone="amber">{grams(r.grams)}</Badge> : <b>{grams(r.grams)}</b>}
+            </td>
+            <td className="td num">{money(r.value)}</td>
+            <td className="td text-right"><button className="btn-ghost px-2 py-1 text-xs" onClick={() => setAdjusting(r)}>Ajustar</button></td>
+          </tr>
+        ))}
+      </Table>
+      <p className="mt-3 text-xs text-slate-400">
+        Compras entram pela despesa "Compra de filamento e insumos". Cada impressão registrada desconta os gramas da ficha do produto (com a reserva de falhas).
+        Abaixo de {LOW_FILAMENT_G} g o filamento aparece como acabando.
+      </p>
+      {adjusting && <FilamentAdjust row={adjusting} onClose={() => setAdjusting(null)} />}
+    </>
+  );
+}
+
+const grams = (g: number) => (Math.abs(g) >= 1000 ? `${number(Math.round(g / 10) / 100)} kg` : `${number(Math.round(g))} g`);
+
+function FilamentAdjust({ row, onClose }: { row: ReturnType<typeof filamentStock>[number]; onClose: () => void }) {
+  const { save } = useData();
+  const [actual, setActual] = useState(Math.max(0, Math.round(row.grams)));
+  const [notes, setNotes] = useState("");
+  const diff = Math.round(actual - row.grams);
+
+  async function submit() {
+    if (!diff) return onClose();
+    const mv: MaterialMove = {
+      id: uid(), date: today(), material_id: row.material.id, kind: "ajuste", grams: diff,
+      price_per_kg: 0, entry_group_id: null, notes: notes.trim() || "Ajuste pela pesagem",
+    };
+    await save("material_moves", mv);
+    onClose();
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`Ajustar ${row.material.name}`}>
+      <div className="space-y-4">
+        <p className="text-sm text-slate-600">O sistema calcula <b>{grams(row.grams)}</b>. Pese o que sobrou (desconte o carretel vazio, normalmente 150 a 250 g) e informe o peso real.</p>
+        <Field label="Quanto tem de verdade"><NumberInput value={actual} onChange={(v) => setActual(Math.max(0, v))} suffix="g" min={0} step="1" autoFocus /></Field>
+        <Field label="Motivo"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: pesei o rolo, perda, doação" /></Field>
+        {diff !== 0 && <p className="text-sm text-slate-600">Ajuste de <b>{diff > 0 ? "+" : ""}{number(diff)} g</b></p>}
+        <div className="flex justify-end gap-2">
+          <button className="btn-ghost" onClick={onClose}>Cancelar</button>
+          <button className="btn-primary" onClick={submit}>Salvar</button>
+        </div>
+      </div>
     </Modal>
   );
 }

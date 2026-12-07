@@ -66,6 +66,20 @@ export interface Movement {
   quantity: number;
   unit_cost: number; // custo unitário de produção no momento do registro
   notes: string;
+  material_id: string | null; // filamento consumido nesta impressão
+  grams: number | null; // gramas consumidos (null = registros antigos, calcula pela ficha)
+}
+
+/** Entrada ou ajuste no estoque de filamento. O consumo vem das impressões. */
+export interface MaterialMove {
+  id: string;
+  date: string;
+  material_id: string;
+  kind: "compra" | "ajuste";
+  grams: number; // + entra, − sai
+  price_per_kg: number; // preço pago (compras)
+  entry_group_id: string | null; // despesa que gerou esta compra
+  notes: string;
 }
 
 export type SaleChannel = "shopee" | "direta" | "outro";
@@ -121,6 +135,7 @@ export interface Db {
   sales: Sale[];
   cards: Card[];
   entries: Entry[];
+  material_moves: MaterialMove[];
 }
 
 export type CollectionName = Exclude<keyof Db, "settings">;
