@@ -207,7 +207,7 @@ export const CATEGORIES: Category[] = [
   { key: "bancarias", label: "Taxas bancárias", kind: "despesa", dre: true, hint: "Tarifas, maquininha" },
   { key: "outras_despesas", label: "Outras despesas", kind: "despesa", dre: true, hint: "" },
   { key: "insumos", label: "Compra de filamento e insumos", kind: "despesa", dre: false, hint: "Só caixa: o custo entra no DRE pelo CMV quando a peça é vendida" },
-  { key: "equipamento", label: "Compra de equipamento", kind: "despesa", dre: false, hint: "Só caixa: impressora e ferramentas viram depreciação no custo/hora" },
+  { key: "equipamento", label: "Compra de equipamento", kind: "despesa", dre: false, hint: "Fora das despesas: o desgaste já entra no custo das peças. As parcelas aparecem no DRE abaixo do resultado" },
   { key: "impostos_pagos", label: "Pagamento de impostos", kind: "despesa", dre: false, hint: "Só caixa: o imposto já é estimado sobre as vendas no DRE" },
   { key: "retirada", label: "Retirada dos sócios", kind: "despesa", dre: false, hint: "Dinheiro que vocês tiram da empresa" },
   { key: "outras_receitas", label: "Outras receitas", kind: "receita", dre: true, hint: "Serviço de impressão sob encomenda fora do estoque, etc." },
@@ -233,7 +233,12 @@ export interface Dre {
   totalExpenses: number;
   otherRevenue: number;
   netResult: number;
+  /** Parcelas de equipamento que vencem no mês (caixa, fora do resultado). */
+  equipmentPayments: number;
+  afterEquipment: number;
   withdrawals: number;
+  /** Sobra do mês = resultado − parcelas de equipamento − retiradas. */
+  leftover: number;
   cashIn: number;
   cashOut: number;
 }
@@ -262,6 +267,7 @@ export function dre(month: string, db: Pick<Db, "sales" | "entries" | "settings"
   const otherRevenue = sum(entries.filter((e) => e.category === "outras_receitas"), (e) => e.amount);
   const netResult = grossProfit - totalExpenses + otherRevenue;
 
+  const equipmentPayments = sum(cashEntries.filter((e) => e.category === "equipamento"), (e) => e.amount);
   const withdrawals = sum(cashEntries.filter((e) => e.category === "retirada"), (e) => e.amount);
   const cashIn = sum(sales, saleNet) + sum(cashEntries.filter((e) => e.kind === "receita"), (e) => e.amount);
   const cashOut = sum(cashEntries.filter((e) => e.kind === "despesa"), (e) => e.amount);
@@ -281,7 +287,10 @@ export function dre(month: string, db: Pick<Db, "sales" | "entries" | "settings"
     totalExpenses: round2(totalExpenses),
     otherRevenue: round2(otherRevenue),
     netResult: round2(netResult),
+    equipmentPayments: round2(equipmentPayments),
+    afterEquipment: round2(netResult - equipmentPayments),
     withdrawals: round2(withdrawals),
+    leftover: round2(netResult - equipmentPayments - withdrawals),
     cashIn: round2(cashIn),
     cashOut: round2(cashOut),
   };

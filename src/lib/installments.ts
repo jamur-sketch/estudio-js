@@ -3,16 +3,17 @@ import { uid } from "./format";
 
 export const PAYMENT_METHODS = [
   { key: "pix", label: "Pix" },
-  { key: "credito", label: "Cartão de crédito", installments: true },
+  { key: "credito", label: "Cartão de crédito" },
   { key: "debito", label: "Cartão de débito" },
   { key: "dinheiro", label: "Dinheiro" },
-  { key: "boleto", label: "Boleto", installments: true },
+  { key: "boleto", label: "Boleto" },
   { key: "transferencia", label: "Transferência" },
+  { key: "financiamento", label: "Financiamento / crediário" },
 ] as const;
 
 export const paymentLabel = (key: string) => PAYMENT_METHODS.find((p) => p.key === key)?.label ?? "";
-export const allowsInstallments = (key: string) =>
-  PAYMENT_METHODS.some((p) => p.key === key && "installments" in p && p.installments);
+/** Qualquer forma pode ser parcelada (Pix parcelado, boleto, crediário…). */
+export const allowsInstallments = (_key: string) => true;
 
 /** Soma meses a uma data YYYY-MM-DD, mantendo o dia (ou o último dia do mês, se não existir). */
 export function addMonths(iso: string, n: number): string {

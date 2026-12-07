@@ -213,7 +213,7 @@ function EntryForm({ initial, rows, onClose }: { initial: Purchase; rows: Entry[
             </select>
           </Field>
         )}
-        {(canSplit || p.firstDue !== p.purchaseDate) && (
+        {(n > 1 || p.payment_method === "credito" || p.firstDue !== p.purchaseDate) && (
           <Field
             label={n > 1 ? "1ª parcela vence em" : "Vence em"}
             hint={p.payment_method === "credito" ? (card && !dueTouched ? `Calculado pela fatura do ${card.name}` : "Vencimento da fatura em que a 1ª parcela cai") : undefined}
@@ -229,7 +229,11 @@ function EntryForm({ initial, rows, onClose }: { initial: Purchase; rows: Entry[
             </p>
             <p className="mt-1 text-xs text-slate-400">
               Cada parcela sai do caixa no mês em que vence.
-              {cat?.dre ? ` No DRE a despesa conta inteira (${money(p.total)}) em ${monthLabel(p.purchaseDate.slice(0, 7))}.` : " Esta categoria não entra no DRE."}
+              {cat?.dre
+                ? ` No DRE a despesa conta inteira (${money(p.total)}) em ${monthLabel(p.purchaseDate.slice(0, 7))}.`
+                : p.category === "equipamento"
+                  ? " No DRE, cada parcela aparece abaixo do resultado, no mês em que vence."
+                  : " Esta categoria não entra no DRE."}
             </p>
           </div>
         )}

@@ -112,4 +112,18 @@ describe("estoque e DRE", () => {
     expect(dre("2027-01", d).cashOut).toBe(100);
     expect(dre("2027-03", d).cashOut).toBe(100);
   });
+
+  it("parcela de equipamento aparece todo mês abaixo do resultado", () => {
+    const d = db();
+    d.entries.push(
+      ...buildInstallments({ kind: "despesa", category: "equipamento", description: "Impressora", payment_method: "pix", total: 3000, installments: 10, purchaseDate: "2026-12-07", firstDue: "2026-12-07", card_id: null }),
+    );
+    for (const m of ["2026-12", "2027-05", "2027-09"]) {
+      const r = dre(m, d);
+      expect(r.netResult).toBe(0);
+      expect(r.equipmentPayments).toBe(300);
+      expect(r.afterEquipment).toBe(-300);
+    }
+    expect(dre("2027-10", d).equipmentPayments).toBe(0);
+  });
 });

@@ -25,6 +25,9 @@ export default function DrePage() {
   const expenseKeys = [...new Set(data.flatMap((d) => d.expenses.filter((e) => e.amount).map((e) => e.key)))];
   const expenseLabel = (k: string) => data[0].expenses.find((e) => e.key === k)?.label ?? k;
 
+  const single = dre(month, db);
+  const showEquip = total.equipmentPayments > 0 || single.equipmentPayments > 0;
+  const showWithdraw = total.withdrawals > 0 || single.withdrawals > 0;
   const lines: Line[] = [
     { label: "Receita bruta de vendas", get: (d) => d.grossRevenue, kind: "total" },
     { label: "Taxas do marketplace", get: (d) => -d.marketplaceFees, kind: "minus" },
@@ -36,9 +39,11 @@ export default function DrePage() {
     ...expenseKeys.map((k) => ({ label: expenseLabel(k), get: (d: Dre) => -(d.expenses.find((e) => e.key === k)?.amount ?? 0), kind: "minus" as const })),
     ...(total.otherRevenue ? [{ label: "Outras receitas", get: (d: Dre) => d.otherRevenue, kind: "sub" as const }] : []),
     { label: "Resultado do período", get: (d) => d.netResult, kind: "result", pctOf: true },
+    ...(showEquip ? [{ label: "Parcelas de equipamento", get: (d: Dre) => -d.equipmentPayments, kind: "minus" as const }] : []),
+    ...(showEquip && showWithdraw ? [{ label: "Sobra após parcelas", get: (d: Dre) => d.afterEquipment, kind: "total" as const }] : []),
+    ...(showWithdraw ? [{ label: "Retiradas dos sócios", get: (d: Dre) => -d.withdrawals, kind: "minus" as const }] : []),
+    ...(showEquip || showWithdraw ? [{ label: "Sobra do mês", get: (d: Dre) => d.leftover, kind: "result" as const }] : []),
   ];
-
-  const single = dre(month, db);
 
   return (
     <>
