@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useData } from "../lib/data";
-import { analyzePrice, directFees, PRODUCT_CHANNELS, productChannels, productCost, productFees, shopeeFees, type CostBreakdown } from "../lib/calc";
+import { analyzePrice, directFees, failureRate, PRODUCT_CHANNELS, productChannels, productCost, productFees, shopeeFees, type CostBreakdown } from "../lib/calc";
 import { money, percent, uid } from "../lib/format";
 import type { Product, ProductChannel } from "../lib/types";
 import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Table } from "../components/ui";
@@ -24,6 +24,7 @@ const blank = (): Product => ({
   notes: "",
   min_stock: 0,
   channel: "shopee",
+  failure_rate_pct: null,
 });
 
 export default function Products() {
@@ -204,9 +205,26 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
             </div>
           </Section>
 
-          <Field label="Estoque mínimo" hint="Quando o estoque ficar abaixo disso, a peça aparece como sugestão na Fila de impressão. 0 = só sob demanda" className="sm:max-w-xs">
-            <NumberInput value={p.min_stock} onChange={(v) => set("min_stock", Math.max(0, Math.round(v)))} suffix="un" min={0} step="1" />
-          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Estoque mínimo" hint="Quando o estoque ficar abaixo disso, a peça aparece como sugestão na Fila de impressão. 0 = só sob demanda">
+              <NumberInput value={p.min_stock} onChange={(v) => set("min_stock", Math.max(0, Math.round(v)))} suffix="un" min={0} step="1" />
+            </Field>
+            <Field
+              label="Reserva para falhas"
+              hint={
+                p.failure_rate_pct == null ? (
+                  `Usando o padrão das Configurações (${percent(db.settings.failure_rate_pct)}). Aumente para peça nova ou de design próprio, que ainda pode dar erro.`
+                ) : (
+                  <>
+                    Só deste produto. Padrão: {percent(db.settings.failure_rate_pct)}.{" "}
+                    <button type="button" className="text-brand-600 hover:underline" onClick={() => set("failure_rate_pct", null)}>Voltar ao padrão</button>
+                  </>
+                )
+              }
+            >
+              <NumberInput value={failureRate(p, db.settings)} onChange={(v) => set("failure_rate_pct", Math.max(0, v))} suffix="%" min={0} />
+            </Field>
+          </div>
 
           <Field label="Observações"><textarea className="input min-h-[60px]" value={p.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
           <label className="flex items-center gap-2 text-sm text-slate-600">
@@ -259,7 +277,7 @@ function CostCard({ c }: { c: CostBreakdown }) {
     ["Energia", c.energy],
     ["Desgaste da impressora", c.machine],
     ["Manutenção", c.maintenance],
-    ["Reserva para falhas", c.failures],
+    [`Reserva para falhas (${percent(c.failureRatePct)})`, c.failures],
     ["Embalagem", c.packaging],
     ["Outros materiais", c.other],
   ];

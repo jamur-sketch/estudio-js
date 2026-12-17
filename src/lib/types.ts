@@ -55,6 +55,7 @@ export interface Product {
   notes: string;
   min_stock: number; // abaixo disso o sistema sugere imprimir
   channel: ProductChannel; // onde a peça é vendida: define as taxas do preço
+  failure_rate_pct: number | null; // reserva de falhas só deste produto; null = padrão das Configurações
 }
 
 export type ProductChannel = "shopee" | "direta" | "ambos";

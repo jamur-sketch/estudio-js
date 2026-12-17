@@ -12,6 +12,7 @@ export interface CostBreakdown {
   machine: number; // depreciação da impressora
   maintenance: number;
   failures: number; // reserva para impressões perdidas
+  failureRatePct: number;
   packaging: number;
   other: number;
   /** Custo de produção: o que vai para o estoque e vira CMV quando vende. */
@@ -20,6 +21,11 @@ export interface CostBreakdown {
   labor: number;
   /** production + labor: base da precificação. */
   total: number;
+}
+
+/** Taxa de falhas do produto (a própria, se tiver) em %. */
+export function failureRate(p: Pick<Product, "failure_rate_pct">, s: Settings) {
+  return p.failure_rate_pct ?? s.failure_rate_pct ?? 0;
 }
 
 export function productCost(
@@ -39,7 +45,7 @@ export function productCost(
     printer && printer.life_hours > 0 ? (printer.price / printer.life_hours) * hours / units : 0;
   const maintenance = (printer?.maintenance_per_hour || 0) * hours / units;
   const printing = filament + energy + machine + maintenance;
-  const failures = printing * ((s.failure_rate_pct || 0) / 100);
+  const failures = printing * (failureRate(p, s) / 100);
   const packaging = pack?.unit_cost || 0;
   const other = p.other_costs || 0;
   const production = printing + failures + packaging + other;
@@ -51,6 +57,7 @@ export function productCost(
     machine,
     maintenance,
     failures,
+    failureRatePct: failureRate(p, s),
     packaging,
     other,
     production,
@@ -328,7 +335,7 @@ export type { Entry };
 
 /** Gramas de filamento por impressão (mesa inteira), incluindo a reserva de falhas. */
 export function gramsPerPrint(p: Product, s: Settings) {
-  return (p.grams || 0) * (1 + (s.failure_rate_pct || 0) / 100);
+  return (p.grams || 0) * (1 + failureRate(p, s) / 100);
 }
 
 /** Filamento consumido por um registro de produção (registros antigos: calcula pela ficha). */
