@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { useData } from "../lib/data";
-import { analyzePrice, directFees, productCost, shopeeFees, type CostBreakdown } from "../lib/calc";
+import { analyzePrice, directFees, PRODUCT_CHANNELS, productChannels, productCost, productFees, shopeeFees, type CostBreakdown } from "../lib/calc";
 import { money, percent, uid } from "../lib/format";
-import type { Product } from "../lib/types";
+import type { Product, ProductChannel } from "../lib/types";
 import { Badge, Empty, Field, Modal, NumberInput, PageHeader, Table } from "../components/ui";
 import { confirmDelete, notify } from "../components/dialog";
 
@@ -23,6 +23,7 @@ const blank = (): Product => ({
   active: true,
   notes: "",
   min_stock: 0,
+  channel: "shopee",
 });
 
 export default function Products() {
@@ -38,7 +39,7 @@ export default function Products() {
         .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
         .map((p) => {
           const c = productCost(p, db);
-          return { p, c, a: analyzePrice(c.total, shopeeFees(s), s.target_margin_pct, p.sale_price) };
+          return { p, c, a: analyzePrice(c.total, productFees(p.channel, s), s.target_margin_pct, p.sale_price) };
         }),
     [db, q, s],
   );
@@ -72,7 +73,7 @@ export default function Products() {
               <th className="th">Produto</th>
               <th className="th num">Custo produção</th>
               <th className="th num">Custo + mão de obra</th>
-              <th className="th num">Mínimo Shopee</th>
+              <th className="th num">Preço mínimo</th>
               <th className="th num">Sugerido</th>
               <th className="th num">Preço atual</th>
               <th className="th num">Margem</th>
@@ -84,7 +85,7 @@ export default function Products() {
             <tr key={p.id} className={`cursor-pointer hover:bg-slate-50 ${p.active ? "" : "opacity-50"}`} onClick={() => setEditing({ ...p })}>
               <td className="td">
                 <p className="font-medium text-slate-900">{p.name}</p>
-                <p className="text-xs text-slate-400">{p.sku || "sem SKU"}{!p.active && " · inativo"}</p>
+                <p className="text-xs text-slate-400">{PRODUCT_CHANNELS[p.channel ?? "shopee"]} · {p.sku || "sem SKU"}{!p.active && " · inativo"}</p>
               </td>
               <td className="td num">{money(c.production)}</td>
               <td className="td num">{money(c.total)}</td>
@@ -113,7 +114,7 @@ export default function Products() {
       )}
 
       <p className="mt-3 text-xs text-slate-400">
-        Mínimo Shopee: preço em que você empata depois da comissão ({percent(s.shopee_commission_pct)} + {money(s.shopee_fixed_fee)} por item)
+        Preço mínimo: preço em que você empata no canal do produto. Na Shopee, depois da comissão ({percent(s.shopee_commission_pct)} + {money(s.shopee_fixed_fee)} por item)
         {s.tax_pct > 0 && ` e do imposto (${percent(s.tax_pct)})`}. Sugerido: com margem de {percent(s.target_margin_pct)} sobre o preço.
       </p>
 
@@ -183,6 +184,24 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
               <Field label="Seu tempo por peça" hint="Tirar da mesa, acabamento, embalar"><NumberInput value={p.labor_minutes} onChange={(v) => set("labor_minutes", v)} suffix="min" min={0} /></Field>
               <Field label="Preço de venda atual" hint="Deixe 0 se ainda não definiu"><NumberInput value={p.sale_price} onChange={(v) => set("sale_price", v)} prefix="R$" min={0} /></Field>
             </div>
+            <div className="mt-3">
+              <p className="mb-1.5 text-sm font-medium text-slate-700">Onde vende</p>
+              <div className="inline-flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
+                {(Object.keys(PRODUCT_CHANNELS) as ProductChannel[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => set("channel", k)}
+                    className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${(p.channel ?? "shopee") === k ? "bg-brand-500 text-slate-950" : "text-slate-600 hover:text-slate-900"}`}
+                  >
+                    {PRODUCT_CHANNELS[k]}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                {p.channel === "direta" ? "Sem comissão da Shopee: o preço é calculado só com custo, imposto e margem." : p.channel === "ambos" ? "Mostra os dois cálculos. Os alertas usam a Shopee, que cobra mais." : "O preço considera a comissão e a taxa fixa da Shopee."}
+              </p>
+            </div>
           </Section>
 
           <Field label="Estoque mínimo" hint="Quando o estoque ficar abaixo disso, a peça aparece como sugestão na Fila de impressão. 0 = só sob demanda" className="sm:max-w-xs">
@@ -197,7 +216,7 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
 
         <div className="space-y-4">
           <CostCard c={c} />
-          <PricingCard cost={c.total} price={p.sale_price} onUse={(v) => set("sale_price", roundUpTo90(v))} />
+          <PricingCard cost={c.total} price={p.sale_price} channel={p.channel} onUse={(v) => set("sale_price", roundUpTo90(v))} />
         </div>
       </div>
 
@@ -260,13 +279,14 @@ function CostCard({ c }: { c: CostBreakdown }) {
   );
 }
 
-function PricingCard({ cost, price, onUse }: { cost: number; price: number; onUse: (v: number) => void }) {
+function PricingCard({ cost, price, channel, onUse }: { cost: number; price: number; channel: ProductChannel; onUse: (v: number) => void }) {
   const { db } = useData();
   const s = db.settings;
-  const channels = [
-    { label: "Shopee", a: analyzePrice(cost, shopeeFees(s), s.target_margin_pct, price) },
-    { label: "Venda direta", a: analyzePrice(cost, directFees(s), s.target_margin_pct, price) },
-  ];
+  const channels = productChannels(channel).map((ch) =>
+    ch === "shopee"
+      ? { label: "Shopee", a: analyzePrice(cost, shopeeFees(s), s.target_margin_pct, price) }
+      : { label: "Venda direta", a: analyzePrice(cost, directFees(s), s.target_margin_pct, price) },
+  );
   return (
     <div className="rounded-xl border border-brand-100 bg-brand-50/50 p-4">
       <p className="mb-3 text-sm font-semibold text-slate-700">Precificação</p>

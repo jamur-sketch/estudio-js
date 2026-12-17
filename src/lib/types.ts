@@ -54,7 +54,10 @@ export interface Product {
   active: boolean;
   notes: string;
   min_stock: number; // abaixo disso o sistema sugere imprimir
+  channel: ProductChannel; // onde a peça é vendida: define as taxas do preço
 }
+
+export type ProductChannel = "shopee" | "direta" | "ambos";
 
 /** producao = peças boas que entraram no estoque; ajuste = correção manual (pode ser negativa). */
 export type MovementKind = "producao" | "ajuste";

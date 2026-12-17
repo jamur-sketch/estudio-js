@@ -40,8 +40,8 @@ export default function Sales() {
   const newSale = (): Sale => {
     const p = db.products.find((x) => x.active);
     return {
-      id: uid(), date: today(), channel: "shopee", order_id: "", product_id: p?.id ?? null, description: "",
-      quantity: 1, gross: p?.sale_price ?? 0, fees: p ? feesFor(p.sale_price, { ...shopeeFees(db.settings), taxPct: 0 }).total : 0,
+      id: uid(), date: today(), channel: p?.channel === "direta" ? "direta" : "shopee", order_id: "", product_id: p?.id ?? null, description: "",
+      quantity: 1, gross: p?.sale_price ?? 0, fees: p && p.channel !== "direta" ? feesFor(p.sale_price, { ...shopeeFees(db.settings), taxPct: 0 }).total : 0,
       shipping: 0, unit_cost: 0, status: "concluida",
     };
   };
@@ -167,7 +167,7 @@ function SaleForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
               const p = db.products.find((x) => x.id === e.target.value);
               const price = p?.sale_price || unitPrice;
               setUnitPrice(price);
-              update({ product_id: p?.id ?? null }, price);
+              update({ product_id: p?.id ?? null, ...(isNew && p?.channel === "direta" ? { channel: "direta" as const } : {}) }, price);
             }}
           >
             <option value="">— sem produto cadastrado —</option>

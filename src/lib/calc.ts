@@ -1,4 +1,4 @@
-import type { Db, Entry, Material, Movement, Product, QueueItem, Sale, Settings } from "./types";
+import type { Db, Entry, Material, Movement, Product, QueueItem, Sale, Settings, ProductChannel } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -81,6 +81,20 @@ export function shopeeFees(s: Settings): ChannelFees {
 
 export function directFees(s: Settings): ChannelFees {
   return { commissionPct: 0, commissionCap: 0, fixedFee: 0, taxPct: s.tax_pct };
+}
+
+export const PRODUCT_CHANNELS: Record<ProductChannel, string> = { shopee: "Shopee", direta: "Venda direta", ambos: "Shopee e direta" };
+
+/** Canais em que o produto é vendido, na ordem em que aparecem na precificação. */
+export function productChannels(ch: ProductChannel | undefined): ("shopee" | "direta")[] {
+  if (ch === "direta") return ["direta"];
+  if (ch === "ambos") return ["shopee", "direta"];
+  return ["shopee"];
+}
+
+/** Taxas usadas para avaliar o preço do produto. Nos dois canais vale a Shopee, que cobra mais. */
+export function productFees(ch: ProductChannel | undefined, s: Settings): ChannelFees {
+  return ch === "direta" ? directFees(s) : shopeeFees(s);
 }
 
 /** Quanto sai de taxas e impostos para um item vendido a `price`. */

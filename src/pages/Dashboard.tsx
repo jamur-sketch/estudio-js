@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useData } from "../lib/data";
-import { analyzePrice, dre, filamentStock, isOpen, productCost, saleNet, shopeeFees, stock, suggestions } from "../lib/calc";
+import { analyzePrice, dre, productFees, filamentStock, isOpen, productCost, saleNet, stock, suggestions } from "../lib/calc";
 import { money, monthLabel, percent, thisMonth, today } from "../lib/format";
 import { PageHeader, Stat } from "../components/ui";
 
@@ -22,7 +22,7 @@ export default function Dashboard() {
   const negative = st.filter((r) => r.quantity < 0);
   const belowMin = db.products
     .filter((p) => p.active && p.sale_price > 0)
-    .map((p) => ({ p, a: analyzePrice(productCost(p, db).total, shopeeFees(db.settings), db.settings.target_margin_pct, p.sale_price) }))
+    .map((p) => ({ p, a: analyzePrice(productCost(p, db).total, productFees(p.channel, db.settings), db.settings.target_margin_pct, p.sale_price) }))
     .filter(({ a }) => a.current && a.current.profit < 0);
   const lowFilament = filamentStock(db).filter((r) => r.low && r.material.active);
   const queueOpen = db.queue.filter(isOpen);
@@ -78,7 +78,7 @@ export default function Dashboard() {
           <ul className="space-y-2 text-sm">
             {belowMin.map(({ p, a }) => (
               <li key={p.id} className="text-red-700">
-                <Link to="/produtos" className="hover:underline"><b>{p.name}</b> vendido a {money(p.sale_price)} dá prejuízo na Shopee: mínimo {money(a.minPrice)}.</Link>
+                <Link to="/produtos" className="hover:underline"><b>{p.name}</b> vendido a {money(p.sale_price)} dá prejuízo ({p.channel === "direta" ? "venda direta" : "Shopee"}): mínimo {money(a.minPrice)}.</Link>
               </li>
             ))}
             {negative.map((r) => (

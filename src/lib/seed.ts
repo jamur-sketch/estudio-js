@@ -48,6 +48,7 @@ export function defaultDb(empty = false): Db {
         active: true,
         notes: "Produto de exemplo: edite ou apague.",
         min_stock: 0,
+        channel: "shopee",
       },
     ],
     movements: [],
